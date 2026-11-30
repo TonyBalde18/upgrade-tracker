@@ -6,22 +6,26 @@
 import type { Draft } from 'immer'
 import { addDaysIso, formatDay } from '@/lib/dates'
 import { newId } from '@/lib/id'
-import type {
-  Customer,
-  DocLink,
-  EnvKey,
-  ExtraWindow,
-  GoNoGo,
-  Phase,
-  Task,
-  TemplateStep,
-  TrackerDoc,
-  Upgrade,
-  UpgradeWindow,
+import {
+  DEFAULT_TEMPLATE_ID,
+  type Customer,
+  type DocLink,
+  type EnvKey,
+  type ExtraWindow,
+  type GoNoGo,
+  type NamedTemplate,
+  type Phase,
+  type Task,
+  type TemplateStep,
+  type TrackerDoc,
+  type Upgrade,
+  type UpgradeWindow,
 } from '@/lib/model/types'
-import { defaultTemplate, newGoNoGo } from '@/lib/model/defaults'
+import { defaultTemplate } from '@/lib/model/defaults'
 import {
   envLabel,
+  stepsFromUpgrade,
+  templateById,
   applyTemplate,
   buildUpgrade,
   duplicateForNextCycle,
@@ -47,6 +51,15 @@ function customerOf(doc: Pick<TrackerDoc, 'customers'>, u: Pick<Upgrade, 'custom
 /** The customer's name for an environment, e.g. "PRP" for the test one. */
 function envName(doc: Pick<TrackerDoc, 'customers'>, u: Pick<Upgrade, 'customerId'>, env: EnvKey) {
   return envLabel(env, customerOf(doc, u))
+}
+
+/** The template an upgrade was made from (the default one if it was deleted). */
+function templateOf(doc: Pick<TrackerDoc, 'templates'>, u: Pick<Upgrade, 'templateId'>) {
+  return templateById(doc.templates as NamedTemplate[], u.templateId)
+}
+
+function customerName(doc: Pick<TrackerDoc, 'customers'>, u: Pick<Upgrade, 'customerId'>) {
+  return customerOf(doc, u)?.name ?? 'Customer'
 }
 
 const GO_LABEL: Record<GoNoGo['decision'], string> = {
@@ -90,8 +103,12 @@ function log(u: Draft<Upgrade>, text: string, kind: 'auto' | 'note' = 'auto') {
 export function createUpgrade(input: NewUpgradeInput): string {
   const doc = st().doc
   const u = buildUpgrade(
-    { ...input, testName: input.testName ?? envName(doc, input, 'uat') },
-    doc.template,
+    {
+      ...input,
+      testName: input.testName ?? envName(doc, input, 'uat'),
+      customerName: input.customerName ?? customerName(doc, input),
+    },
+    templateById(doc.templates, input.templateId),
     doc.settings,
   )
   st().commit(
@@ -104,10 +121,7 @@ export function createUpgrade(input: NewUpgradeInput): string {
 }
 
 export type UpgradeMeta = Partial<
-  Pick<
-    Upgrade,
-    'family' | 'fromFamily' | 'cycle' | 'snCaseUrl' | 'notes' | 'scheduleStatus' | 'lessonsLearned'
-  >
+  Pick<Upgrade, 'family' | 'fromFamily' | 'cycle' | 'notes' | 'scheduleStatus' | 'lessonsLearned'>
 >
 
 export function updateUpgradeMeta(id: string, patch: UpgradeMeta) {
@@ -127,7 +141,7 @@ export function updateUpgradeMeta(id: string, patch: UpgradeMeta) {
       }
       if (patch.family != null && patch.family !== u.family) {
         // keep generated names in step with the release ("Upgrade DEV to {family} release")
-        const steps = new Map(d.template.steps.map((s) => [s.id, s]))
+        const steps = new Map(templateOf(d, u).steps.map((s) => [s.id, s]))
         for (const t of u.tasks) {
           const step = t.templateStepId ? steps.get(t.templateStepId) : undefined
           const test = envName(d, u, 'uat')
@@ -163,17 +177,28 @@ export function updateWindow(
           u,
           `${envName(d, u, env)} window: ${statusLabel(d as TrackerDoc, 'windowStatuses', w.status)} → ${statusLabel(d as TrackerDoc, 'windowStatuses', patch.status)}`,
         )
-      if (patch.goNoGo && patch.goNoGo.decision !== w.goNoGo.decision)
-        log(
-          u,
-          `${envName(d, u, env)} Go / No-Go: ${GO_LABEL[w.goNoGo.decision]} → ${GO_LABEL[patch.goNoGo.decision]}`,
-        )
+      if (patch.chg !== undefined && patch.chg.trim() !== w.chg)
+        log(u, `${envName(d, u, env)} CHG: ${patch.chg.trim() || 'removed'}`)
       if (patch.start && patch.start !== w.start)
         log(
           u,
           `${envName(d, u, env)} window moved: ${formatDay(w.start.slice(0, 10))} ${w.start.slice(11)} → ${formatDay(patch.start.slice(0, 10))} ${patch.start.slice(11)}`,
         )
       Object.assign(w, patch, { updatedAt: new Date().toISOString() })
+      if (patch.chg !== undefined) w.chg = patch.chg.trim()
+    },
+  )
+}
+
+/** Record the Go / No-Go decision for PROD. */
+export function setGoNoGo(id: string, goNoGo: GoNoGo) {
+  editUpgrade(
+    id,
+    (doc, u) => `${label(doc, u)}: Go / No-Go → ${GO_LABEL[goNoGo.decision]}`,
+    (u) => {
+      if (goNoGo.decision !== u.goNoGo.decision)
+        log(u, `Go / No-Go: ${GO_LABEL[u.goNoGo.decision]} → ${GO_LABEL[goNoGo.decision]}`)
+      u.goNoGo = goNoGo
     },
   )
 }
@@ -188,7 +213,7 @@ export function setUat(id: string, uat: UpgradeWindow | null) {
       const next = setUatWindow(
         u as Upgrade,
         uat,
-        d.template as TrackerDoc['template'],
+        templateOf(d as TrackerDoc, u),
         d.settings as TrackerDoc['settings'],
       )
       u.windows = next.windows
@@ -258,8 +283,6 @@ export function addTask(id: string, phase: Phase): string {
         name: 'New task',
         phase,
         kind: 'task',
-        owner: d.settings.owners[0] ?? '',
-        assignee: d.settings.assignees[0] ?? '',
         assignedTo: '',
         status:
           firstStatusOf(
@@ -315,7 +338,7 @@ export function recalculate(
   const doc = st().doc
   const u = doc.upgrades.find((x) => x.id === id)
   if (!u) return { changed: 0, skipped: 0 }
-  const res = recalculateTasks(u, doc.template, doc.settings, overwriteManual)
+  const res = recalculateTasks(u, templateOf(doc, u), doc.settings, overwriteManual)
   if (res.changed === 0) return { changed: 0, skipped: res.skippedManual }
   editUpgrade(
     id,
@@ -349,19 +372,32 @@ export function shiftDates(id: string, days: number, includeWindows: boolean) {
   )
 }
 
-export function applyTemplateToUpgrade(id: string): { added: number; detached: number } {
+/** Re-apply the upgrade's template, or switch it to another template. */
+export function applyTemplateToUpgrade(
+  id: string,
+  templateId?: string,
+): { added: number; detached: number } {
   const doc = st().doc
   const u = doc.upgrades.find((x) => x.id === id)
   if (!u) return { added: 0, detached: 0 }
-  const res = applyTemplate(u, doc.template, doc.settings, new Date(), envName(doc, u, 'uat'))
+  const tpl = templateById(doc.templates, templateId ?? u.templateId)
+  const res = applyTemplate(
+    u,
+    tpl,
+    doc.settings,
+    new Date(),
+    envName(doc, u, 'uat'),
+    customerName(doc, u),
+  )
   editUpgrade(
     id,
-    (d, x) => `${label(d, x)}: apply current template`,
+    (d, x) => `${label(d, x)}: apply template ${tpl.name}`,
     (du) => {
       du.tasks = res.tasks
+      du.templateId = tpl.id
       log(
         du,
-        `Current template applied (${res.added} new step(s)${res.detached ? `, ${res.detached} kept as custom` : ''})`,
+        `Template "${tpl.name}" applied (${res.added} new step(s)${res.detached ? `, ${res.detached} kept as custom` : ''})`,
       )
     },
   )
@@ -377,8 +413,8 @@ export function duplicateUpgrade(
   if (!u) return null
   const copy = duplicateForNextCycle(
     u,
-    { ...opts, testName: envName(doc, u, 'uat') },
-    doc.template,
+    { ...opts, testName: envName(doc, u, 'uat'), customerName: customerName(doc, u) },
+    templateOf(doc, u),
     doc.settings,
   )
   st().commit(`${label(doc, copy)}: duplicated for ${copy.cycle}`, (d) => {
@@ -429,12 +465,24 @@ export function saveCanvasPositions(
   )
 }
 
-// --- template ------------------------------------------------------------------
+// --- templates -----------------------------------------------------------------
 
-export function updateStep(stepId: string, patch: Partial<Omit<TemplateStep, 'id'>>) {
-  const step = st().doc.template.steps.find((s) => s.id === stepId)
-  st().commit(`Template: edit "${patch.name ?? step?.name ?? stepId}"`, (d) => {
-    const s = d.template.steps.find((x) => x.id === stepId)
+function tplDraft(d: Draft<TrackerDoc>, templateId: string) {
+  return d.templates.find((t) => t.id === templateId)
+}
+
+function tplName(templateId: string) {
+  return st().doc.templates.find((t) => t.id === templateId)?.name ?? 'Template'
+}
+
+export function updateStep(
+  templateId: string,
+  stepId: string,
+  patch: Partial<Omit<TemplateStep, 'id'>>,
+) {
+  const step = templateById(st().doc.templates, templateId).steps.find((s) => s.id === stepId)
+  st().commit(`${tplName(templateId)}: edit "${patch.name ?? step?.name ?? stepId}"`, (d) => {
+    const s = tplDraft(d, templateId)?.steps.find((x) => x.id === stepId)
     if (!s) return
     Object.assign(s, patch)
     if (s.kind === 'milestone') s.durationDays = 1
@@ -443,18 +491,18 @@ export function updateStep(stepId: string, patch: Partial<Omit<TemplateStep, 'id
   })
 }
 
-export function addStep(afterId?: string): string {
+export function addStep(templateId: string, afterId?: string): string {
   const id = newId('step')
-  st().commit('Template: add step', (d) => {
-    const steps = d.template.steps
+  st().commit(`${tplName(templateId)}: add step`, (d) => {
+    const steps = tplDraft(d, templateId)?.steps
+    if (!steps) return
     const i = afterId ? steps.findIndex((s) => s.id === afterId) : steps.length - 1
     const ref = steps[i]
     steps.splice(i + 1, 0, {
       id,
       name: 'New step',
       phase: ref?.phase ?? 'Preparation',
-      defaultOwner: ref?.defaultOwner ?? d.settings.owners[0] ?? 'P4M',
-      defaultAssignee: ref?.defaultAssignee ?? d.settings.assignees[0] ?? 'MS team',
+      defaultAssignedTo: ref?.defaultAssignedTo ?? '',
       anchor: ref?.anchor ?? 'dev',
       offsetDays: ref?.offsetDays ?? 0,
       durationDays: 1,
@@ -467,16 +515,18 @@ export function addStep(afterId?: string): string {
   return id
 }
 
-export function deleteStep(stepId: string) {
-  const step = st().doc.template.steps.find((s) => s.id === stepId)
-  st().commit(`Template: delete "${step?.name ?? stepId}"`, (d) => {
-    d.template.steps = d.template.steps.filter((s) => s.id !== stepId)
+export function deleteStep(templateId: string, stepId: string) {
+  const step = templateById(st().doc.templates, templateId).steps.find((s) => s.id === stepId)
+  st().commit(`${tplName(templateId)}: delete "${step?.name ?? stepId}"`, (d) => {
+    const t = tplDraft(d, templateId)
+    if (t) t.steps = t.steps.filter((s) => s.id !== stepId)
   })
 }
 
-export function moveStep(activeId: string, overId: string) {
-  st().commit('Template: reorder steps', (d) => {
-    const steps = d.template.steps
+export function moveStep(templateId: string, activeId: string, overId: string) {
+  st().commit(`${tplName(templateId)}: reorder steps`, (d) => {
+    const steps = tplDraft(d, templateId)?.steps
+    if (!steps) return
     const from = steps.findIndex((s) => s.id === activeId)
     const to = steps.findIndex((s) => s.id === overId)
     if (from < 0 || to < 0) return
@@ -485,9 +535,62 @@ export function moveStep(activeId: string, overId: string) {
   })
 }
 
-export function resetTemplate() {
-  st().commit('Template: reset to the standard 24 steps', (d) => {
-    d.template = defaultTemplate()
+/** Replace a template's steps with the standard 24 steps. */
+export function resetTemplate(templateId: string) {
+  st().commit(`${tplName(templateId)}: reset to the standard 24 steps`, (d) => {
+    const t = tplDraft(d, templateId)
+    if (!t) return
+    const std = defaultTemplate().steps
+    // other templates get new step ids, so their upgrades never mix with the default one
+    t.steps =
+      templateId === DEFAULT_TEMPLATE_ID ? std : std.map((s) => ({ ...s, id: newId('step') }))
+  })
+}
+
+/** A new template with these steps (copied, with new ids). Returns its id. */
+export function createTemplate(name: string, steps: TemplateStep[]): string {
+  const id = newId('tpl')
+  const clean = name.trim() || 'New template'
+  st().commit(`Template "${clean}" created`, (d) => {
+    d.templates.push({ id, name: clean, steps: steps.map((s) => ({ ...s, id: newId('step') })) })
+  })
+  return id
+}
+
+/** A new template made from the steps of an upgrade done before. */
+export function createTemplateFromUpgrade(upgradeId: string, name: string): string | null {
+  const doc = st().doc
+  const u = doc.upgrades.find((x) => x.id === upgradeId)
+  if (!u) return null
+  const steps = stepsFromUpgrade(u, customerOf(doc, u), templateOf(doc, u), () => newId('step'))
+  return createTemplate(name, steps)
+}
+
+export function renameTemplate(templateId: string, name: string) {
+  const clean = name.trim()
+  if (!clean) return
+  st().commit(`Template "${tplName(templateId)}" renamed to "${clean}"`, (d) => {
+    const t = tplDraft(d, templateId)
+    if (t) t.name = clean
+  })
+}
+
+/** Delete a template (not the default one). Customers using it go back to the default. */
+export function deleteTemplate(templateId: string) {
+  if (templateId === DEFAULT_TEMPLATE_ID) return
+  st().commit(`Template "${tplName(templateId)}" deleted`, (d) => {
+    d.templates = d.templates.filter((t) => t.id !== templateId)
+    for (const c of d.customers) if (c.templateId === templateId) c.templateId = ''
+  })
+}
+
+/** Use this template for the customer's next upgrades ("" = default). */
+export function setCustomerTemplate(customerId: string, templateId: string) {
+  const c = st().doc.customers.find((x) => x.id === customerId)
+  if (!c) return
+  st().commit(`${c.name}: template → ${templateId ? tplName(templateId) : 'Default'}`, (d) => {
+    const dc = d.customers.find((x) => x.id === customerId)
+    if (dc) dc.templateId = templateId === DEFAULT_TEMPLATE_ID ? '' : templateId
   })
 }
 
@@ -522,7 +625,7 @@ export function moveWindow(id: string, env: EnvKey, days: number, shiftDependent
       w.updatedAt = stamp
       let shifted = 0
       if (shiftDependents) {
-        const anchor = new Map(d.template.steps.map((s) => [s.id, s.anchor]))
+        const anchor = new Map(templateOf(d, u).steps.map((s) => [s.id, s.anchor]))
         for (const t of u.tasks) {
           if (!t.templateStepId || anchor.get(t.templateStepId) !== env) continue
           if (t.start) t.start = addDaysIso(t.start, days)
@@ -576,8 +679,8 @@ export function addExtraWindow(id: string, name: string): string {
         name,
         start: `${addDaysIso(p.start.slice(0, 10), 7)}${p.start.slice(10)}`,
         status: u.windows.dev.status,
+        chg: '',
         updatedAt: new Date().toISOString(),
-        goNoGo: newGoNoGo(),
       })
       log(u, `Window "${name}" added`)
     },
@@ -604,11 +707,8 @@ export function updateExtraWindow(
           u,
           `${x.name} window: ${statusLabel(d as TrackerDoc, 'windowStatuses', x.status)} → ${statusLabel(d as TrackerDoc, 'windowStatuses', patch.status)}`,
         )
-      if (patch.goNoGo && patch.goNoGo.decision !== x.goNoGo.decision)
-        log(
-          u,
-          `${x.name} Go / No-Go: ${GO_LABEL[x.goNoGo.decision]} → ${GO_LABEL[patch.goNoGo.decision]}`,
-        )
+      if (patch.chg !== undefined && patch.chg.trim() !== x.chg)
+        log(u, `${x.name} CHG: ${patch.chg.trim() || 'removed'}`)
       if (patch.start && patch.start !== x.start)
         log(
           u,
@@ -655,7 +755,7 @@ export function setCustomerDocuments(customerId: string, documents: DocLink[], w
 
 // --- several steps at once ------------------------------------------------------
 
-export type BulkPatch = Partial<Pick<Task, 'status' | 'owner' | 'assignee' | 'assignedTo'>> & {
+export type BulkPatch = Partial<Pick<Task, 'status' | 'assignedTo'>> & {
   /** move start and end by this many days */
   shiftDays?: number
 }

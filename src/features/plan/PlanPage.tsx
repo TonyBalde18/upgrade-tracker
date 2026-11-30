@@ -11,8 +11,8 @@ import {
   ArrowRight,
   CalendarPlus,
   CalendarClock,
+  BookmarkPlus,
   Copy,
-  ExternalLink,
   FolderOpen,
   History,
   LayoutTemplate,
@@ -35,6 +35,7 @@ import {
   activeUpgradeFor,
   isActiveUpgrade,
   makeWindow,
+  templateById,
   windowOfTask,
   windowTaskId,
   windowWarnings,
@@ -44,9 +45,11 @@ import {
   removeExtraWindow,
   updateExtraWindow,
   applyTemplateToUpgrade,
+  createTemplateFromUpgrade,
   deleteUpgrade,
   duplicateUpgrade,
   recalculate,
+  setGoNoGo,
   setUat,
   shiftDates,
   updateTask,
@@ -63,6 +66,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { Celebration } from '@/components/ui/Celebration'
 import { confirm } from '@/components/ui/confirm'
 import { StatusCell } from './cells'
+import { Select } from '@/components/ui/Select'
 import { WindowCard } from './WindowCard'
 import { TaskTable, safeUrl, type TableMode } from './TaskTable'
 import { ActivityLog } from './ActivityLog'
@@ -113,10 +117,10 @@ export default function PlanPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const doc = useTracker((s) => s.doc)
-  const { settings, template } = doc
+  const { settings } = doc
   const upgrade = doc.upgrades.find((u) => u.id === upgradeId)
   const customer = doc.customers.find((c) => c.id === upgrade?.customerId)
-  const today = useToday(settings.displayTimeZone)
+  const today = useToday()
 
   const [mode, setModeState] = useState<TableMode>(() =>
     readString('planMode') === 'table' ? 'table' : 'split',
@@ -160,7 +164,7 @@ export default function PlanPage() {
       const u = state.upgrades.find((x) => x.id === upgradeId)
       if (!u) return
       updateTask(u.id, task.id, { status })
-      const env = windowOfTask(u, state.template, task.id)
+      const env = windowOfTask(u, templateById(state.templates, u.templateId), task.id)
       const win = env ? u.windows[env] : null
       if (env && win && statusCategory(state.settings.taskStatuses, status) === 'done') {
         const wDone = firstStatusOf(state.settings.windowStatuses, 'done')
@@ -198,6 +202,8 @@ export default function PlanPage() {
       </div>
     )
   }
+
+  const template = templateById(doc.templates, upgrade.templateId)
 
   const onWindowChange = (env: EnvKey, patch: Partial<Omit<UpgradeWindow, 'updatedAt'>>) => {
     updateWindow(upgrade.id, env, patch)
@@ -248,7 +254,6 @@ export default function PlanPage() {
       makeWindow(
         addDaysIso(dev.start.slice(0, 10), 7),
         dev.start.slice(11, 16),
-        dev.timeZone,
         dev.durationHours,
         planned,
       ),
@@ -286,7 +291,36 @@ export default function PlanPage() {
     const name = window.prompt('Name of the extra window (e.g. TEMP, Sandbox):', 'TEMP')?.trim()
     if (name) addExtraWindow(upgrade.id, name)
   }
-  const caseUrl = safeUrl(upgrade.snCaseUrl)
+  const switchTemplate = async (templateId: string) => {
+    if (templateId === template.id) return
+    const next = templateById(doc.templates, templateId)
+    if (
+      await confirm({
+        title: `Use the template "${next.name}"?`,
+        body: 'Its steps are added to this plan with dates from the windows. Status, notes, Assigned to and dates you set by hand are kept on matching steps; steps that are not in the template stay as custom steps.',
+        confirmLabel: 'Use template',
+      })
+    ) {
+      const r = applyTemplateToUpgrade(upgrade.id, templateId)
+      toast.success(`Template "${next.name}" applied`, {
+        description: `${r.added} new step(s), ${r.detached} kept as custom.`,
+        action: { label: 'Undo', onClick: undo },
+      })
+    }
+  }
+  const saveAsTemplate = () => {
+    const name = window
+      .prompt(
+        'Name of the new template:',
+        `${customer?.name ?? 'Customer'} (${upgrade.fromFamily} to ${upgrade.family})`,
+      )
+      ?.trim()
+    if (!name) return
+    createTemplateFromUpgrade(upgrade.id, name)
+    toast.success(`Template "${name}" saved`, {
+      description: 'Find it on the Template page, or link it to the customer.',
+    })
+  }
 
   return (
     <div className="relative flex h-full flex-col gap-4 overflow-hidden px-3 pt-4 pb-4 md:px-6 md:pt-5 md:pb-5">
@@ -343,33 +377,24 @@ export default function PlanPage() {
         />
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="flex h-9 items-center rounded-lg border border-border bg-surface pr-1 pl-3">
-            <input
-              key={upgrade.snCaseUrl}
-              defaultValue={upgrade.snCaseUrl}
-              placeholder="ServiceNow case link"
-              aria-label="ServiceNow case link"
-              onBlur={(e) =>
-                e.target.value.trim() !== upgrade.snCaseUrl &&
-                updateUpgradeMeta(upgrade.id, { snCaseUrl: e.target.value.trim() })
-              }
-              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-              className="w-44 bg-transparent text-xs outline-none placeholder:text-subtle"
-            />
-            {caseUrl ? (
-              <a
-                href={caseUrl}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="rounded p-1.5 text-subtle hover:text-accent-text"
-                aria-label="Open ServiceNow case"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            ) : (
-              <span className="w-6" />
-            )}
-          </div>
+          {viewer ? (
+            <span className="text-xs text-muted">Template: {template.name}</span>
+          ) : (
+            <Tooltip content="Template of this plan. Pick another one to add its steps.">
+              <div className="w-48">
+                <Select
+                  size="sm"
+                  ariaLabel="Template of this plan"
+                  value={template.id}
+                  onChange={(v) => void switchTemplate(v)}
+                  options={doc.templates.map((t) => ({
+                    value: t.id,
+                    label: `Template: ${t.name}`,
+                  }))}
+                />
+              </div>
+            </Tooltip>
+          )}
           <Segmented<TableMode>
             ariaLabel="Layout"
             value={mode}
@@ -435,8 +460,8 @@ export default function PlanPage() {
                   onSelect={async () => {
                     if (
                       await confirm({
-                        title: 'Apply the current template?',
-                        body: 'Step names, phases and template dates are refreshed. Status, notes, owners and dates you set by hand are kept. New steps are added; removed steps stay as custom tasks.',
+                        title: `Apply the template "${template.name}" again?`,
+                        body: 'Step names, phases and template dates are refreshed. Status, notes, Assigned to and dates you set by hand are kept. New steps are added; removed steps stay as custom tasks.',
                         confirmLabel: 'Apply template',
                       })
                     ) {
@@ -447,7 +472,10 @@ export default function PlanPage() {
                     }
                   }}
                 >
-                  <LayoutTemplate className="h-4 w-4" /> Apply template to this upgrade…
+                  <LayoutTemplate className="h-4 w-4" /> Apply the template again…
+                </DropdownMenu.Item>
+                <DropdownMenu.Item className={menuItem} onSelect={saveAsTemplate}>
+                  <BookmarkPlus className="h-4 w-4" /> Save this plan as a template…
                 </DropdownMenu.Item>
                 <DropdownMenu.Item className={menuItem} onSelect={() => setDupOpen(true)}>
                   <Copy className="h-4 w-4" /> Duplicate for next cycle…
@@ -518,6 +546,8 @@ export default function PlanPage() {
             onChange={(patch) => onWindowChange(env, patch)}
             onRemove={env === 'uat' ? () => void removeUat() : undefined}
             onAdd={env === 'uat' ? addUat : undefined}
+            goNoGo={env === 'prod' ? upgrade.goNoGo : undefined}
+            onGoNoGo={viewer ? undefined : (g) => setGoNoGo(upgrade.id, g)}
           />
         ))}
         {upgrade.extraWindows.map((x) => (
@@ -561,7 +591,6 @@ export default function PlanPage() {
       <TaskTable
         upgrade={upgrade}
         settings={settings}
-        template={template}
         mode={mode}
         today={today}
         highlightTaskId={params.get('task')}
@@ -577,12 +606,7 @@ export default function PlanPage() {
         readOnly={viewer}
       />
 
-      <ActivityLog
-        upgrade={upgrade}
-        open={logOpen}
-        onClose={() => setLogOpen(false)}
-        tz={settings.displayTimeZone}
-      />
+      <ActivityLog upgrade={upgrade} open={logOpen} onClose={() => setLogOpen(false)} />
       <RecalcDialog
         open={recalcOpen}
         manual={countManual(upgrade.tasks)}

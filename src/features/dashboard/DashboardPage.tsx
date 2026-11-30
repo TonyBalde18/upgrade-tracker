@@ -17,14 +17,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/components/ui/cn'
 import { progressOf, statusCategory } from '@/lib/template/schedule'
-import {
-  diffDaysIso,
-  formatDay,
-  formatInZone,
-  todayIn,
-  zoneAbbr,
-  zonedToInstant,
-} from '@/lib/dates'
+import { CET, cetAbbr, diffDaysIso, formatDay, formatInZone, todayCet } from '@/lib/dates'
 import {
   activityHeat,
   blockedTasks,
@@ -34,7 +27,7 @@ import {
   upcomingGoNoGo,
 } from '@/lib/agenda'
 import { phaseFlow, windowPosition } from '@/lib/timeline'
-import { allWindows, isActiveUpgrade, windowName } from '@/lib/upgrade/logic'
+import { allWindows, isActiveUpgrade, patchFor, windowName } from '@/lib/upgrade/logic'
 import type { Customer, Settings, Upgrade } from '@/lib/model/types'
 import { useNow } from '@/lib/useNow'
 import { NeedsAttention, StatusBreakdown, UpgradesPerMonth } from './Insights'
@@ -71,7 +64,7 @@ function Unit({ value, label }: { value: number; label: string }) {
   )
 }
 
-function NextWindowCard({ settings }: { settings: Settings }) {
+function NextWindowCard() {
   const doc = useTracker((s) => s.doc)
   const now = useNow(10_000)
   const next = useMemo(() => nextWindow(doc, now), [doc, now])
@@ -125,14 +118,10 @@ function NextWindowCard({ settings }: { settings: Settings }) {
           <ArrowRight className="h-3.5 w-3.5 text-accent-text" />{' '}
           <Release family={next.upgrade.family} size={18} />
         </span>
-        <Tooltip
-          content={`Original: ${formatDay(w.start.slice(0, 10))} ${w.start.slice(11)} ${zoneAbbr(w.timeZone, next.start)} (${w.timeZone})`}
-        >
-          <span className="text-xs text-muted tabular">
-            {formatInZone(next.start, settings.displayTimeZone, 'EEE d MMM yyyy HH:mm')}{' '}
-            {zoneAbbr(settings.displayTimeZone, next.start)} · {w.durationHours} h
-          </span>
-        </Tooltip>
+        <span className="text-xs text-muted tabular">
+          {formatInZone(next.start, CET, 'EEE d MMM yyyy HH:mm')} {cetAbbr(next.start)} ·{' '}
+          {w.durationHours} h{w.chg ? ` · ${w.chg}` : ''}
+        </span>
       </Link>
     </div>
   )
@@ -302,7 +291,7 @@ function UpgradeCard({
   const next = nextTasks(upgrade, settings, 3)
   const nextWin = allWindows(upgrade, customer)
     .map((x) => ({ label: x.label, w: x.window }))
-    .filter((x) => windowPosition(x.w, settings.displayTimeZone).date >= today)[0]
+    .filter((x) => windowPosition(x.w).date >= today)[0]
 
   return (
     <motion.div
@@ -335,6 +324,7 @@ function UpgradeCard({
               <ReleasePath
                 from={upgrade.fromFamily}
                 to={upgrade.family}
+                fromPatch={patchFor(upgrade, customer, settings)}
                 size={18}
                 toClassName="font-medium text-text"
               />
@@ -392,24 +382,11 @@ function UpgradeCard({
           <div className="mt-auto flex items-center justify-between border-t border-border pt-3 text-xs text-muted">
             <span className="flex items-center gap-1.5">
               <Diamond className="h-3 w-3 fill-current text-accent-text" /> {nextWin.label}{' '}
-              {formatDay(nextWin.w.start.slice(0, 10), 'EEE d MMM')} {nextWin.w.start.slice(11)}{' '}
-              {(() => {
-                try {
-                  return zoneAbbr(
-                    nextWin.w.timeZone,
-                    zonedToInstant(nextWin.w.start, nextWin.w.timeZone),
-                  )
-                } catch {
-                  return ''
-                }
-              })()}
+              {formatDay(nextWin.w.start.slice(0, 10), 'EEE d MMM')} {nextWin.w.start.slice(11)} CET
             </span>
             <span className="tabular">
               {(() => {
-                const d = diffDaysIso(
-                  windowPosition(nextWin.w, settings.displayTimeZone).date,
-                  today,
-                )
+                const d = diffDaysIso(windowPosition(nextWin.w).date, today)
                 return d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`
               })()}
             </span>
@@ -428,7 +405,7 @@ export function DashboardPage() {
   const setNewUpgradeOpen = useUi((s) => s.setNewUpgradeOpen)
   const { settings, customers, upgrades } = doc
   const now = useNow(60_000)
-  const today = todayIn(settings.displayTimeZone, now)
+  const today = todayCet(now)
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers])
 
   const active = useMemo(
@@ -452,7 +429,7 @@ export function DashboardPage() {
         <motion.div variants={list} initial="hidden" animate="show" className="flex flex-col gap-6">
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
             <motion.div variants={item}>
-              <NextWindowCard settings={settings} />
+              <NextWindowCard />
             </motion.div>
             <motion.div variants={list} className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Tile

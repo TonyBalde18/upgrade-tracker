@@ -19,6 +19,7 @@ import { AlertTriangle, CalendarPlus, CalendarRange, Crosshair, Search } from 'l
 import { toast } from 'sonner'
 import { useTracker, undo } from '@/store/tracker'
 import { useCustomerFilter, useUi } from '@/store/ui'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { moveWindow } from '@/store/upgradeActions'
 import type { EnvKey, Upgrade } from '@/lib/model/types'
 import {
@@ -27,11 +28,19 @@ import {
   formatDay,
   isoWeekOf,
   parseDay,
-  todayIn,
-  nowIn,
+  todayCet,
+  nowCet,
 } from '@/lib/dates'
 import { dependentTaskIds, prodClashes, weekendWindows, windowClashes } from '@/lib/timeline'
-import { envLabel, isActiveUpgrade, windowName } from '@/lib/upgrade/logic'
+import {
+  ARCHIVE_AFTER_DAYS,
+  byStartDate,
+  envLabel,
+  isActiveUpgrade,
+  isArchived,
+  templateById,
+  windowName,
+} from '@/lib/upgrade/logic'
 import { useReducedMotion } from '@/theme/motion'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -41,11 +50,12 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { cn } from '@/components/ui/cn'
 import { CustomerFilter } from '@/components/ui/CustomerFilter'
 import { useElementWidth } from '@/features/plan/gantt'
-import { labelWidthFor, ROW_H, ROW_H_COMPACT, TimelineRow, type DragPreview } from './TimelineRow'
+import { labelWidthFor, ROW_H, TimelineRow, type DragPreview } from './TimelineRow'
 
 type Zoom = '2w' | '6w' | 'q' | '6m' | 'y'
 const ZOOM_DAYS: Record<Zoom, number> = { '2w': 14, '6w': 42, q: 91, '6m': 182, y: 365 }
-type Scope = 'active' | 'all'
+/** active = not finished; recent = also finished ones that are not archived yet */
+type Scope = 'active' | 'recent' | 'all'
 const HEADER_H = 52
 
 const horizontalOnly: Modifier = ({ transform }) => ({ ...transform, y: 0 })
@@ -58,14 +68,14 @@ interface PendingMove {
 
 export default function TimelinePage() {
   const doc = useTracker((s) => s.doc)
-  const { settings, customers, upgrades, template } = doc
+  const { settings, customers, upgrades } = doc
   const setNewUpgradeOpen = useUi((s) => s.setNewUpgradeOpen)
-  const rowH = useUi((s) => s.compact) ? ROW_H_COMPACT : ROW_H
+  const rowH = ROW_H
   const reduced = useReducedMotion()
-  const today = todayIn(settings.displayTimeZone)
+  const today = todayCet()
 
   const [zoom, setZoom] = useState<Zoom>('q')
-  const [scope, setScope] = useState<Scope>('active')
+  const [scope, setScope] = useState<Scope>('recent')
   const [query, setQuery] = useState('')
   const [preview, setPreview] = useState<DragPreview | null>(null)
   const [pending, setPending] = useState<PendingMove | null>(null)
@@ -87,7 +97,13 @@ export default function TimelinePage() {
     const q = query.trim().toLowerCase()
     return upgrades
       .filter((u) => !picked || picked.has(u.customerId))
-      .filter((u) => scope === 'all' || isActiveUpgrade(u, settings))
+      .filter((u) =>
+        scope === 'all'
+          ? true
+          : scope === 'recent'
+            ? !isArchived(u, settings, today)
+            : isActiveUpgrade(u, settings),
+      )
       .filter((u) => {
         if (!q) return true
         const c = customerById.get(u.customerId)
@@ -95,12 +111,8 @@ export default function TimelinePage() {
           .toLowerCase()
           .includes(q)
       })
-      .sort((a, b) => {
-        const ca = customerById.get(a.customerId)?.name ?? ''
-        const cb = customerById.get(b.customerId)?.name ?? ''
-        return ca.localeCompare(cb) || a.windows.prod.start.localeCompare(b.windows.prod.start)
-      })
-  }, [upgrades, scope, query, settings, customerById, picked])
+      .sort(byStartDate)
+  }, [upgrades, scope, query, settings, customerById, picked, today])
 
   const range = useMemo(() => {
     const dates = rows
@@ -253,8 +265,11 @@ export default function TimelinePage() {
   }
   const pendingUpgrade = pending ? upgrades.find((u) => u.id === pending.upgradeId) : undefined
   const anchors = useMemo(
-    () => new Map(template.steps.map((s) => [s.id, s.anchor])),
-    [template.steps],
+    () =>
+      new Map(
+        templateById(doc.templates, pendingUpgrade?.templateId).steps.map((s) => [s.id, s.anchor]),
+      ),
+    [doc.templates, pendingUpgrade?.templateId],
   )
 
   const confirmMove = (withTasks: boolean) => {
@@ -293,7 +308,7 @@ export default function TimelinePage() {
 
   const width = range.days * px
   const weekW = px * 7
-  const now = nowIn(settings.displayTimeZone)
+  const now = nowCet()
   const todayX =
     (diffDaysIso(today, range.start) + (now.getHours() * 60 + now.getMinutes()) / 1440) * px
   const weekClash = new Map(clashes.weeks.map((c) => [c.key, c]))
@@ -352,15 +367,22 @@ export default function TimelinePage() {
           </Button>
         </Link>
         <CustomerFilter />
-        <Segmented<Scope>
-          ariaLabel="Which upgrades"
-          value={scope}
-          onChange={setScope}
-          options={[
-            { value: 'active', label: 'Active' },
-            { value: 'all', label: 'All' },
-          ]}
-        />
+        <Tooltip
+          content={`Recent: open upgrades and the ones finished in the last ${ARCHIVE_AFTER_DAYS} days. Older finished upgrades are archived and only shown with All + archived.`}
+        >
+          <div>
+            <Segmented<Scope>
+              ariaLabel="Which upgrades"
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: 'active', label: 'Active' },
+                { value: 'recent', label: 'Recent' },
+                { value: 'all', label: 'All + archived' },
+              ]}
+            />
+          </div>
+        </Tooltip>
         <div className="relative w-56">
           <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-subtle" />
           <Input

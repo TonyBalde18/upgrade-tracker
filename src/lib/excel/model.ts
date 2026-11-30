@@ -1,17 +1,16 @@
 /**
  * What goes into an exported Excel plan, independent of the Excel library: the same
- * layout as the customer schedules the team already shares (steps with owner,
- * assignee and status, then one column per day with coloured, labelled cells).
+ * layout as the customer schedules the team already shares (steps with Assigned to
+ * and status, then one column per day with coloured, labelled cells).
  * Everything here is pure and unit-tested; render.ts turns it into a workbook.
  */
 import {
   addDaysIso,
+  addHoursToHHmm,
   compareIso,
-  formatInZone,
+  formatDay,
   isWeekend,
   weekdayOf,
-  zoneAbbr,
-  zonedToInstant,
 } from '@/lib/dates'
 import { allWindows, envLabel, phaseLabel } from '@/lib/upgrade/logic'
 import { progressOf, statusCategory } from '@/lib/template/schedule'
@@ -82,8 +81,6 @@ export type PlanRow =
       kind: 'task'
       name: string
       assignedTo: string
-      owner: string
-      assignee: string
       status: string
       category: StatusCategory
       start: string | null
@@ -95,7 +92,8 @@ export interface PlanModel {
   customer: Pick<Customer, 'name' | 'shortName' | 'logo'>
   title: string
   subtitle: string
-  windows: { env: string; text: string; goNoGo: string }[]
+  /** one line per window; Go / No-Go only on PROD */
+  windows: { env: string; text: string; chg: string; goNoGo: string }[]
   fromFamily: string
   family: string
   fromLogo?: string
@@ -106,18 +104,10 @@ export interface PlanModel {
   sheetName: string
 }
 
-/** "Mon 23 Nov 2026, 00:15-03:15 CET (Europe/Zurich)" */
-export function windowText(w: UpgradeWindow): string {
-  let start: Date
-  try {
-    start = zonedToInstant(w.start, w.timeZone)
-  } catch {
-    // unknown time zone: show the window as written
-    return `${w.start.slice(0, 10)} ${w.start.slice(11, 16)} (${w.timeZone})`
-  }
-  const end = new Date(start.getTime() + w.durationHours * 3_600_000)
-  const day = formatInZone(start, w.timeZone, 'EEE d MMM yyyy')
-  return `${day}, ${formatInZone(start, w.timeZone, 'HH:mm')}-${formatInZone(end, w.timeZone, 'HH:mm')} ${zoneAbbr(w.timeZone, start)} (${w.timeZone})`
+/** "Mon 23 Nov 2026, 00:15-03:15 CET" */
+export function windowText(w: Pick<UpgradeWindow, 'start' | 'durationHours'>): string {
+  const time = w.start.slice(11, 16)
+  return `${formatDay(w.start.slice(0, 10))}, ${time}-${addHoursToHHmm(time, w.durationHours)} CET`
 }
 
 /** "Go (12 Nov 2026, SDM)", "No-Go", "Pending" */
@@ -224,8 +214,6 @@ export function planModel(
         kind: 'task',
         name: t.name,
         assignedTo: t.assignedTo,
-        owner: t.owner,
-        assignee: t.assignee,
         status: label('taskStatuses', t.status),
         category,
         start: t.start,
@@ -248,11 +236,12 @@ export function planModel(
       const line = {
         env: nw.label,
         text: windowText(nw.window),
-        goNoGo: goNoGoText(nw.window.goNoGo),
+        chg: nw.window.chg,
+        goNoGo: nw.key === 'prod' ? goNoGoText(upgrade.goNoGo) : '',
       }
       // a skipped test environment is listed right after DEV
       return nw.env === 'dev' && !upgrade.windows.uat
-        ? [line, { env: envLabel('uat', found), text: 'Not applicable', goNoGo: '' }]
+        ? [line, { env: envLabel('uat', found), text: 'Not applicable', chg: '', goNoGo: '' }]
         : [line]
     }),
     fromFamily: upgrade.fromFamily,
@@ -301,7 +290,7 @@ export function overviewRows(
         .sort((a, b) => a.start!.localeCompare(b.start!) || a.order - b.order)[0]
       const w = (env: 'dev' | 'uat' | 'prod') => {
         const x = u.windows[env]
-        return `${envLabel(env, c)}: ${x ? windowText(x) : 'N/A'}`
+        return `${envLabel(env, c)}: ${x ? `${windowText(x)}${x.chg ? ` · ${x.chg}` : ''}` : 'N/A'}`
       }
       return {
         customer: c?.name ?? 'Unknown customer',
@@ -314,7 +303,7 @@ export function overviewRows(
         uat: w('uat'),
         prod: w('prod'),
         other: u.extraWindows.map((x) => `${x.name}: ${windowText(x)}`).join('\n'),
-        goNoGo: goNoGoText(u.windows.prod.goNoGo),
+        goNoGo: goNoGoText(u.goNoGo),
         progress: progressOf(u.tasks, settings.taskStatuses),
         nextStep: open ? `${open.name} (${open.start})` : 'All steps completed',
       }

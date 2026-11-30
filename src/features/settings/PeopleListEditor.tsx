@@ -6,15 +6,9 @@ import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import { Tooltip } from '@/components/ui/Tooltip'
 
-/** Editable chips for the Owner / Assignee / Assigned to lists. Renaming updates every task. */
-export function PeopleListEditor({
-  kind,
-  label,
-}: {
-  kind: 'owners' | 'assignees' | 'people'
-  label: string
-}) {
-  const values = useTracker((s) => s.doc.settings[kind])
+/** Editable chips for your team and groups (Settings.people). Renaming updates every step. */
+export function PeopleListEditor({ label }: { label: string }) {
+  const values = useTracker((s) => s.doc.settings.people)
   const updateSettings = useTracker((s) => s.updateSettings)
   const renamePerson = useTracker((s) => s.renamePerson)
   const [draft, setDraft] = useState('')
@@ -24,13 +18,13 @@ export function PeopleListEditor({
   const add = () => {
     const v = draft.trim()
     if (!v || values.includes(v)) return
-    updateSettings({ [kind]: [...values, v] }, `Add ${label.toLowerCase()} "${v}"`)
+    updateSettings({ people: [...values, v] }, `Add ${label.toLowerCase()} "${v}"`)
     setDraft('')
   }
 
   const finishEdit = () => {
     if (editing && editText.trim() && !values.includes(editText.trim()))
-      renamePerson(kind, editing, editText)
+      renamePerson(editing, editText)
     setEditing(null)
   }
 
@@ -80,7 +74,7 @@ export function PeopleListEditor({
                 aria-label={`Remove ${v}`}
                 onClick={() =>
                   updateSettings(
-                    { [kind]: values.filter((x) => x !== v) },
+                    { people: values.filter((x) => x !== v) },
                     `Remove ${label.toLowerCase()} "${v}"`,
                   )
                 }
@@ -97,7 +91,7 @@ export function PeopleListEditor({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && add()}
-          placeholder={kind === 'people' ? 'Add a person…' : `Add ${label.toLowerCase()}…`}
+          placeholder="Add a person or group…"
           aria-label={`New ${label.toLowerCase()}`}
         />
         <Button onClick={add} disabled={!draft.trim()} aria-label={`Add ${label.toLowerCase()}`}>
@@ -105,7 +99,7 @@ export function PeopleListEditor({
         </Button>
       </div>
       <p className="text-xs text-subtle">
-        Removing a name keeps it on existing tasks; it just disappears from the pick lists.
+        Removing a name keeps it on existing tasks; it just disappears from the suggestions.
       </p>
     </div>
   )

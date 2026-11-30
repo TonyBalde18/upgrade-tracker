@@ -1,14 +1,15 @@
 /**
- * Domain model for tracker.json (schemaVersion 2).
+ * Domain model for tracker.json (schemaVersion 3).
+ * All times are Central European time (Europe/Zurich, with summer time).
  * The runtime validator lives in schema.ts; keep both in sync.
  */
 import type { Tone } from '@/theme/brand'
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 /** ISO calendar date, "2026-11-23" */
 export type IsoDate = string
-/** ISO local date-time without offset, "2026-11-23T00:15" (meaning depends on a time zone) */
+/** ISO local date-time without offset, "2026-11-23T00:15", always CET / CEST */
 export type LocalDateTime = string
 /** "HH:mm", 24 h */
 export type HHmm = string
@@ -48,15 +49,11 @@ export type ThemePref = 'system' | 'light' | 'dark'
 export type MotionPref = 'system' | 'on' | 'off'
 
 export interface Settings {
-  displayTimeZone: TimeZone
-  defaultWindowTimeZone: TimeZone
   weekStartsMonday: boolean
   reducedMotion: MotionPref
   theme: ThemePref
   defaultWindowDurationHours: number
-  owners: string[]
-  assignees: string[]
-  /** people a step can be assigned to ("Assigned to"), managed in Settings */
+  /** your team and groups (P4M, SDM, MS team, colleagues), offered in "Assigned to" */
   people: string[]
   scheduleStatuses: StatusDef[]
   windowStatuses: StatusDef[]
@@ -86,10 +83,21 @@ export interface Customer {
   releaseCheckedAt: IsoDate | null
   /** links to the customer's documents (SharePoint folder...) */
   documents: DocLink[]
+  /** the customer's own people, offered in "Assigned to" */
+  contacts: Contact[]
+  /** template used for this customer's new upgrades ("" = the default template) */
+  templateId: string
   notes: string
   active: boolean
   /** small raster logo as a data URL (PNG / WebP / JPEG, max ~128 px), kept only in the private data file */
   logo?: string
+}
+
+/** A person at the customer. */
+export interface Contact {
+  id: string
+  name: string
+  role: string
 }
 
 /** A named link to a document kept elsewhere (SharePoint, Confluence...). */
@@ -114,8 +122,8 @@ export type StepKind = 'task' | 'milestone'
 /**
  * How a generated task gets a time of day:
  *  - none:   date only
- *  - window: same start time and zone as its anchor window (e.g. "Upgrade PROD")
- *  - fixed:  `fixedTime` in the anchor window's zone (e.g. a call at 10:00)
+ *  - window: same start time as its anchor window (e.g. "Upgrade PROD")
+ *  - fixed:  `fixedTime` (e.g. a call at 10:00)
  */
 export type TimeMode = 'none' | 'window' | 'fixed'
 
@@ -123,8 +131,8 @@ export interface TemplateStep {
   id: string
   name: string
   phase: Phase
-  defaultOwner: string
-  defaultAssignee: string
+  /** who does it; "{customer}" becomes the customer's name */
+  defaultAssignedTo: string
   anchor: EnvKey
   /** calendar days before (negative) or after (positive) the anchor window */
   offsetDays: number
@@ -140,6 +148,14 @@ export interface Template {
   steps: TemplateStep[]
 }
 
+export const DEFAULT_TEMPLATE_ID = 'tpl-default'
+
+/** A saved template. The one with DEFAULT_TEMPLATE_ID always exists. */
+export interface NamedTemplate extends Template {
+  id: string
+  name: string
+}
+
 export type GoNoGoDecision = 'pending' | 'go' | 'nogo'
 
 export interface GoNoGo {
@@ -152,12 +168,12 @@ export interface GoNoGo {
 
 export interface UpgradeWindow {
   start: LocalDateTime
-  timeZone: TimeZone
   durationHours: number
   status: string // StatusDef id from settings.windowStatuses
+  /** change request number of this window, e.g. CHG0034567 */
+  chg: string
   /** ISO timestamp, bumped whenever the window changes (drives ICS SEQUENCE) */
   updatedAt: string
-  goNoGo: GoNoGo
 }
 
 /** An additional window of one upgrade, e.g. a temporary instance. */
@@ -169,7 +185,6 @@ export interface ExtraWindow extends UpgradeWindow {
 export interface TaskTime {
   start: HHmm
   end: HHmm | null
-  timeZone: TimeZone
 }
 
 export interface Task {
@@ -178,9 +193,7 @@ export interface Task {
   name: string
   phase: Phase
   kind: StepKind
-  owner: string
-  assignee: string
-  /** person doing the step, from settings.people ("" = nobody) */
+  /** person, team or group doing the step, free text ("" = nobody) */
   assignedTo: string
   status: string // StatusDef id from settings.taskStatuses
   /** null when not applicable (e.g. UAT steps without a UAT window) */
@@ -207,8 +220,11 @@ export interface Upgrade {
   fromFamily: string
   cycle: string
   scheduleStatus: string // StatusDef id from settings.scheduleStatuses
-  snCaseUrl: string
+  /** template the plan was made from */
+  templateId: string
   notes: string
+  /** Go / No-Go decision for PROD */
+  goNoGo: GoNoGo
   windows: { dev: UpgradeWindow; uat: UpgradeWindow | null; prod: UpgradeWindow }
   /** windows outside the standard three (temporary instance...) */
   extraWindows: ExtraWindow[]
@@ -228,6 +244,6 @@ export interface TrackerDoc {
   updatedAt: string
   settings: Settings
   customers: Customer[]
-  template: Template
+  templates: NamedTemplate[]
   upgrades: Upgrade[]
 }

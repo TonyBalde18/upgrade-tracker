@@ -2,37 +2,14 @@ import { motion } from 'motion/react'
 import { useState } from 'react'
 import { CalendarPlus, Clock, Server, Trash2, X } from 'lucide-react'
 import type { GoNoGo, GoNoGoDecision, Settings, UpgradeWindow } from '@/lib/model/types'
-import { convertLocal, formatDay, formatInZone, zoneAbbr, zonedToInstant } from '@/lib/dates'
+import { windowText } from '@/lib/excel/model'
 import { Tooltip } from '@/components/ui/Tooltip'
-import { TimeZoneSelect } from '@/components/ui/TimeZoneSelect'
 import { Button } from '@/components/ui/Button'
 import { StatusCell } from './cells'
 import { cn } from '@/components/ui/cn'
 
 const fieldCls =
   'h-8 rounded-md border border-border bg-surface px-2 text-[0.8rem] tabular hover:border-border-strong focus:border-accent focus:outline-none'
-
-/** "Mon 23 Nov 2026 23:15 WET" in the display zone, plus the original zone. */
-export function windowDisplay(w: UpgradeWindow, displayTz: string) {
-  let instant: Date
-  try {
-    instant = zonedToInstant(w.start, w.timeZone)
-  } catch {
-    return {
-      local: `${formatDay(w.start.slice(0, 10))} ${w.start.slice(11)}`,
-      original: w.timeZone,
-      same: true,
-    }
-  }
-  const same =
-    convertLocal(w.start, w.timeZone, displayTz) === w.start &&
-    zoneAbbr(displayTz, instant) === zoneAbbr(w.timeZone, instant)
-  return {
-    local: `${formatInZone(instant, displayTz, 'EEE d MMM yyyy HH:mm')} ${zoneAbbr(displayTz, instant)}`,
-    original: `${formatDay(w.start.slice(0, 10))} ${w.start.slice(11)} ${zoneAbbr(w.timeZone, instant)} (${w.timeZone})`,
-    same,
-  }
-}
 
 const GO_OPTIONS: { value: GoNoGoDecision; label: string; on: string }[] = [
   { value: 'pending', label: 'Pending', on: 'bg-surface-3 text-text' },
@@ -46,7 +23,7 @@ export const GO_TEXT: Record<GoNoGoDecision, string> = {
   nogo: 'No-Go',
 }
 
-/** Go / No-Go decision of a window: Pending, Go or No-Go, with the day and who decided. */
+/** Go / No-Go decision for PROD: Pending, Go or No-Go, with the day and who decided. */
 function GoNoGoRow({
   value,
   label,
@@ -99,7 +76,7 @@ function GoNoGoRow({
             value={value.date ?? ''}
             aria-label={`${label} Go / No-Go date`}
             onChange={(e) =>
-              /^d{4}-d{2}-d{2}$/.test(e.target.value) &&
+              /^\d{4}-\d{2}-\d{2}$/.test(e.target.value) &&
               onChange({ ...value, date: e.target.value })
             }
             className={cn(fieldCls, 'h-7 w-[8.2rem] text-[0.72rem]')}
@@ -139,6 +116,8 @@ export function WindowCard({
   onDelete,
   instanceUrl,
   readOnly,
+  goNoGo,
+  onGoNoGo,
 }: {
   /** the customer's name for the environment, or the extra window's name */
   label: string
@@ -153,6 +132,9 @@ export function WindowCard({
   onDelete?: () => void
   instanceUrl?: string
   readOnly?: boolean
+  /** PROD only: the Go / No-Go decision */
+  goNoGo?: GoNoGo
+  onGoNoGo?: (g: GoNoGo) => void
 }) {
   const [time, setTime] = useState<string | null>(null)
 
@@ -171,7 +153,6 @@ export function WindowCard({
     )
   }
 
-  const disp = windowDisplay(w, settings.displayTimeZone)
   const date = w.start.slice(0, 10)
   const hhmm = w.start.slice(11, 16)
 
@@ -290,24 +271,26 @@ export function WindowCard({
           </label>
         </Tooltip>
       </div>
-      <TimeZoneSelect
-        value={w.timeZone}
-        onChange={(tz) => onChange({ timeZone: tz })}
-        className="h-8 text-[0.8rem]"
-        ariaLabel={`${label} time zone`}
-      />
-      <Tooltip content={`Original: ${disp.original}`}>
-        <div className="truncate text-xs text-muted tabular">
-          {disp.same ? 'Your time:' : 'Your time (converted):'}{' '}
-          <span className="font-medium text-text">{disp.local}</span>
-        </div>
-      </Tooltip>
-      <GoNoGoRow
-        value={w.goNoGo}
-        label={label}
-        people={settings.people}
-        onChange={(goNoGo) => onChange({ goNoGo })}
-      />
+      <div className="truncate text-xs text-muted tabular">{windowText(w)}</div>
+      <label className={cn(fieldCls, 'flex items-center gap-1.5')}>
+        <span className="shrink-0 text-[0.7rem] font-semibold text-subtle">CHG</span>
+        <input
+          key={w.chg}
+          defaultValue={w.chg}
+          readOnly={readOnly}
+          placeholder="Change number"
+          aria-label={`${label} change number`}
+          onBlur={(e) => {
+            const v = e.target.value.trim().toUpperCase()
+            if (v !== w.chg) onChange({ chg: v })
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          className="w-full min-w-0 bg-transparent font-mono outline-none placeholder:font-sans"
+        />
+      </label>
+      {goNoGo && onGoNoGo && (
+        <GoNoGoRow value={goNoGo} label={label} people={settings.people} onChange={onGoNoGo} />
+      )}
     </motion.div>
   )
 }

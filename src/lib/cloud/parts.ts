@@ -1,7 +1,7 @@
 /**
  * The tracker document is stored in Firestore as several small records ("parts")
  * instead of one big file:
- *   core        settings, template, and the order of customers and upgrades
+ *   core        settings, templates, and the order of customers and upgrades
  *   c_<id>      one per customer (including its logo)
  *   u_<id>      one per upgrade (windows, tasks, log)
  * A Firestore record is limited to 1 MiB; splitting keeps every part far below it,
@@ -26,7 +26,9 @@ interface CorePart {
   schemaVersion: number
   updatedAt: string
   settings: TrackerDoc['settings']
-  template: TrackerDoc['template']
+  templates: TrackerDoc['templates']
+  /** schema 2 and older */
+  template?: unknown
   customerOrder: string[]
   upgradeOrder: string[]
 }
@@ -53,7 +55,7 @@ export function splitDoc(doc: TrackerDoc): Parts {
     `{"schemaVersion":${JSON.stringify(doc.schemaVersion)}` +
     `,"updatedAt":${JSON.stringify(doc.updatedAt)}` +
     `,"settings":${json(doc.settings)}` +
-    `,"template":${json(doc.template)}` +
+    `,"templates":${json(doc.templates)}` +
     `,"customerOrder":${JSON.stringify(doc.customers.map((c) => c.id))}` +
     `,"upgradeOrder":${JSON.stringify(doc.upgrades.map((u) => u.id))}}`
   parts.set(CORE_ID, core)
@@ -96,6 +98,7 @@ export function joinParts(parts: Parts): TrackerDoc | null {
     schemaVersion: core.schemaVersion ?? SCHEMA_VERSION,
     updatedAt: core.updatedAt,
     settings: core.settings,
+    templates: core.templates,
     template: core.template,
     customers: ordered(customers, core.customerOrder ?? []),
     upgrades: ordered(upgrades, core.upgradeOrder ?? []),
@@ -144,7 +147,7 @@ export function sameParts(a: Parts, b: Parts): boolean {
 
 /** Human-readable name of a part, for error messages. */
 export function describePart(id: string, doc: TrackerDoc): string {
-  if (id === CORE_ID) return 'settings and template'
+  if (id === CORE_ID) return 'settings and templates'
   if (id.startsWith(CUSTOMER)) {
     const c = doc.customers.find((x) => x.id === id.slice(CUSTOMER.length))
     return `customer ${c?.name ?? id}`

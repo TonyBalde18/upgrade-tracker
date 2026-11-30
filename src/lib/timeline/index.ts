@@ -2,7 +2,7 @@
  * Pure helpers for the global timeline: phase spans, window positions and
  * PROD-window clashes between customers.
  */
-import { addDaysIso, convertLocal, isoWeekOf, weekdayOf } from '@/lib/dates'
+import { addDaysIso, isoWeekOf, weekdayOf } from '@/lib/dates'
 import { allWindows, windowByKey } from '@/lib/upgrade/logic'
 import type {
   EnvKey,
@@ -61,17 +61,13 @@ export function phaseSpans(
   return out
 }
 
-/** Window start as seen in the display zone: date + fraction of the day (0..1). */
-export function windowPosition(
-  w: UpgradeWindow,
-  displayTz: string,
-): { date: string; fraction: number; local: string } {
-  let local = w.start
-  try {
-    local = convertLocal(w.start, w.timeZone, displayTz)
-  } catch {
-    /* invalid zone: show as written */
-  }
+/** Window start (CET): date + fraction of the day (0..1). */
+export function windowPosition(w: Pick<UpgradeWindow, 'start'>): {
+  date: string
+  fraction: number
+  local: string
+} {
+  const local = w.start
   const [h, m] = local.slice(11, 16).split(':').map(Number)
   return { date: local.slice(0, 10), fraction: ((h ?? 0) * 60 + (m ?? 0)) / 1440, local }
 }
@@ -106,14 +102,14 @@ export interface Clash {
  */
 export function prodClashes(
   upgrades: Upgrade[],
-  settings: Pick<Settings, 'scheduleStatuses' | 'windowStatuses' | 'displayTimeZone'>,
+  settings: Pick<Settings, 'scheduleStatuses' | 'windowStatuses'>,
 ): { nights: Clash[]; weeks: Clash[] } {
   const entries: ProdEntry[] = []
   for (const u of upgrades) {
     if (statusCategory(settings.scheduleStatuses, u.scheduleStatus) === 'cancelled') continue
     const w = u.windows.prod
     if (statusCategory(settings.windowStatuses, w.status) === 'cancelled') continue
-    const pos = windowPosition(w, settings.displayTimeZone)
+    const pos = windowPosition(w)
     const night = nightOf(pos.local)
     entries.push({
       upgradeId: u.id,
@@ -204,10 +200,10 @@ export interface WindowEntry extends ProdEntry {
   key: string
 }
 
-/** Every non-cancelled window of non-cancelled upgrades, in the display zone. */
+/** Every non-cancelled window of non-cancelled upgrades. */
 function windowEntries(
   upgrades: Upgrade[],
-  settings: Pick<Settings, 'scheduleStatuses' | 'windowStatuses' | 'displayTimeZone'>,
+  settings: Pick<Settings, 'scheduleStatuses' | 'windowStatuses'>,
 ): WindowEntry[] {
   const out: WindowEntry[] = []
   for (const u of upgrades) {
@@ -215,7 +211,7 @@ function windowEntries(
     for (const { key, window: w } of allWindows(u)) {
       const cat = statusCategory(settings.windowStatuses, w.status)
       if (cat === 'cancelled') continue
-      const pos = windowPosition(w, settings.displayTimeZone)
+      const pos = windowPosition(w)
       out.push({
         upgradeId: u.id,
         customerId: u.customerId,
@@ -235,7 +231,7 @@ function windowEntries(
  */
 export function windowClashes(
   upgrades: Upgrade[],
-  settings: Pick<Settings, 'scheduleStatuses' | 'windowStatuses' | 'displayTimeZone'>,
+  settings: Pick<Settings, 'scheduleStatuses' | 'windowStatuses'>,
 ): { key: string; entries: WindowEntry[] }[] {
   const map = new Map<string, WindowEntry[]>()
   for (const e of windowEntries(upgrades, settings))
@@ -246,10 +242,10 @@ export function windowClashes(
     .sort((a, b) => a.key.localeCompare(b.key))
 }
 
-/** Windows that start on a Saturday or Sunday (in the window's own zone), from a date on. */
+/** Windows that start on a Saturday or Sunday from a date on. */
 export function weekendWindows(
   upgrades: Upgrade[],
-  settings: Pick<Settings, 'scheduleStatuses' | 'windowStatuses' | 'displayTimeZone'>,
+  settings: Pick<Settings, 'scheduleStatuses' | 'windowStatuses'>,
   from: string,
 ): WindowEntry[] {
   const all = windowEntries(upgrades, settings)

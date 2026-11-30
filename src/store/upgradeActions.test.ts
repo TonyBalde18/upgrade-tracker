@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { buildDemoDoc } from '@/demo/demo-data'
+import { DEFAULT_TEMPLATE_ID } from '@/lib/model/types'
 import { useTracker, undo } from './tracker'
 import {
   addTask,
@@ -8,6 +9,10 @@ import {
   recalculate,
   setUat,
   shiftDates,
+  setGoNoGo,
+  createTemplateFromUpgrade,
+  deleteTemplate,
+  setCustomerTemplate,
   updateStep,
   updateTask,
   updateUpgradeMeta,
@@ -96,7 +101,7 @@ describe('upgrade actions', () => {
   })
 
   it('applies template changes only when asked', () => {
-    updateStep('step-24', { name: 'Final documentation' })
+    updateStep(DEFAULT_TEMPLATE_ID, 'step-24', { name: 'Final documentation' })
     expect(task('step-24').name).toBe('Documentation')
     applyTemplateToUpgrade(U)
     expect(task('step-24').name).toBe('Final documentation')
@@ -148,27 +153,28 @@ describe('environments, extra windows, bulk edit', () => {
   it('adds, edits and removes an extra window', () => {
     const id = addExtraWindow(U, 'TEMP')
     expect(upg().extraWindows).toHaveLength(1)
-    updateExtraWindow(U, id, { goNoGo: { decision: 'go', date: '2026-12-01', by: 'SDM' } })
-    expect(upg().extraWindows[0]!.goNoGo.decision).toBe('go')
-    expect(upg().log[0]!.text).toMatch(/TEMP Go \/ No-Go: Pending → Go/)
+    updateExtraWindow(U, id, { chg: 'CHG0012345' })
+    expect(upg().extraWindows[0]!.chg).toBe('CHG0012345')
+    expect(upg().log[0]!.text).toMatch(/TEMP CHG: CHG0012345/)
     shiftDates(U, 7, true)
     removeExtraWindow(U, id)
     expect(upg().extraWindows).toHaveLength(0)
   })
 
   it('records a Go / No-Go decision in the log', () => {
-    updateWindow(U, 'prod', { goNoGo: { decision: 'nogo', date: '2026-12-01', by: 'Customer' } })
-    expect(upg().windows.prod.goNoGo).toEqual({
+    setGoNoGo(U, { decision: 'nogo', date: '2026-12-01', by: 'Customer' })
+    expect(upg().goNoGo).toEqual({
       decision: 'nogo',
       date: '2026-12-01',
       by: 'Customer',
     })
-    expect(upg().log[0]!.text).toMatch(/PROD Go \/ No-Go: Pending → No-Go/)
+    expect(upg().log[0]!.text).toMatch(/Go \/ No-Go: Pending → No-Go/)
   })
 
   it('changes several steps at once in one undo step', () => {
     const ids = [task('step-01').id, task('step-02').id, task('step-03').id]
     const before = task('step-02').start!
+    const who = task('step-01').assignedTo
     expect(bulkUpdateTasks(U, ids, { assignedTo: 'Ana' })).toBe(3)
     expect(ids.every((id) => upg().tasks.find((t) => t.id === id)!.assignedTo === 'Ana')).toBe(true)
     bulkUpdateTasks(U, ids, { shiftDays: 2 })
@@ -177,6 +183,27 @@ describe('environments, extra windows, bulk edit', () => {
     undo()
     expect(task('step-02').start).toBe(before)
     undo()
-    expect(task('step-01').assignedTo).toBe('')
+    expect(task('step-01').assignedTo).toBe(who)
+  })
+})
+
+describe('templates', () => {
+  it('creates a template from an upgrade, links it to the customer and deletes it', () => {
+    const c = upg().customerId
+    const id = createTemplateFromUpgrade(U, 'Acme template')!
+    expect(doc().templates.map((t) => t.name)).toContain('Acme template')
+    setCustomerTemplate(c, id)
+    expect(doc().customers.find((x) => x.id === c)!.templateId).toBe(id)
+    // a new plan from it, then the template is deleted: the customer goes back to the default
+    applyTemplateToUpgrade(U, id)
+    expect(upg().templateId).toBe(id)
+    deleteTemplate(id)
+    expect(doc().templates).toHaveLength(1)
+    expect(doc().customers.find((x) => x.id === c)!.templateId).toBe('')
+  })
+
+  it('never deletes the default template', () => {
+    deleteTemplate(DEFAULT_TEMPLATE_ID)
+    expect(doc().templates[0]!.id).toBe(DEFAULT_TEMPLATE_ID)
   })
 })

@@ -13,7 +13,7 @@ import {
   defaultTemplate,
   newGoNoGo,
 } from '@/lib/model/defaults'
-import { SCHEMA_VERSION, type TrackerDoc } from '@/lib/model/types'
+import { DEFAULT_TEMPLATE_ID, SCHEMA_VERSION, type TrackerDoc } from '@/lib/model/types'
 
 type Json = Record<string, unknown>
 
@@ -27,6 +27,7 @@ export class MigrationError extends Error {
 /** Each entry converts a document of version `key` into version `key + 1`. */
 const MIGRATIONS: Record<number, (doc: Json) => Json> = {
   1: v1to2,
+  2: v2to3,
 }
 
 function isObject(v: unknown): v is Json {
@@ -125,6 +126,98 @@ function v1to2(doc: Json): Json {
   }
 }
 
+/** "Client" in the old Owner / Assignee lists means the customer. */
+function whoFrom(value: unknown, customerName: string): string {
+  const v = typeof value === 'string' ? value.trim() : ''
+  if (!v) return ''
+  return v.replace(/\bClient\b/g, customerName)
+}
+
+/**
+ * Version 3:
+ *  - no time zones: every time is CET / CEST (the same hour is kept)
+ *  - one free-text "Assigned to" per step instead of Owner, Assignee and Assigned to
+ *    (the person if set, otherwise the assignee; "Client" becomes the customer's name)
+ *  - Go / No-Go only for PROD, stored on the upgrade
+ *  - a CHG number per window; the ServiceNow case link is dropped
+ *  - several templates: the old one becomes "Default"
+ */
+function v2to3(doc: Json): Json {
+  const settings = isObject(doc.settings) ? { ...doc.settings } : {}
+  const team = [
+    ...(Array.isArray(settings.people) ? settings.people : []),
+    ...(Array.isArray(settings.owners) ? settings.owners : []),
+    ...(Array.isArray(settings.assignees) ? settings.assignees : []),
+  ]
+    .filter((x): x is string => typeof x === 'string' && !!x.trim() && !/\bClient\b/.test(x))
+    .map((x) => x.trim())
+  // a file without any of these lists gets the defaults from normalize()
+  if (team.length || Array.isArray(settings.people)) settings.people = [...new Set(team)]
+  delete settings.displayTimeZone
+  delete settings.defaultWindowTimeZone
+  delete settings.owners
+  delete settings.assignees
+
+  const old = isObject(doc.template) ? doc.template : null
+  const templates = old
+    ? [
+        {
+          id: DEFAULT_TEMPLATE_ID,
+          name: 'Default',
+          steps: list(old.steps).map((st) => {
+            const { defaultOwner: _o, defaultAssignee, ...rest } = st
+            void _o
+            return { ...rest, defaultAssignedTo: whoFrom(defaultAssignee, '{customer}') }
+          }),
+        },
+      ]
+    : undefined
+
+  const names = new Map(
+    list(doc.customers).map((c) => [String(c.id), typeof c.name === 'string' ? c.name : '']),
+  )
+  const win = (w: unknown): unknown => {
+    if (!isObject(w)) return w
+    const { timeZone: _tz, goNoGo: _g, ...rest } = w
+    void _tz
+    void _g
+    return { chg: '', ...rest }
+  }
+  const upgrades = list(doc.upgrades).map((u): Json => {
+    const customerName = names.get(String(u.customerId)) || 'Customer'
+    const windows = isObject(u.windows) ? u.windows : {}
+    const prod = isObject(windows.prod) ? windows.prod : {}
+    const { snCaseUrl: _sn, ...rest } = u
+    void _sn
+    return {
+      ...rest,
+      templateId: DEFAULT_TEMPLATE_ID,
+      goNoGo: isObject(prod.goNoGo) ? prod.goNoGo : newGoNoGo(),
+      windows: isObject(u.windows)
+        ? { dev: win(windows.dev), uat: win(windows.uat ?? null), prod: win(windows.prod) }
+        : u.windows,
+      extraWindows: list(u.extraWindows).map(win),
+      tasks: list(u.tasks).map((t) => {
+        const { owner: _o, assignee, ...tr } = t
+        void _o
+        const time = isObject(t.time) ? { start: t.time.start, end: t.time.end ?? null } : null
+        const person = typeof t.assignedTo === 'string' ? t.assignedTo.trim() : ''
+        return { ...tr, time, assignedTo: person || whoFrom(assignee, customerName) }
+      }),
+    }
+  })
+
+  const { template: _t, ...restDoc } = doc
+  void _t
+  return {
+    ...restDoc,
+    schemaVersion: 3,
+    settings,
+    ...(templates ? { templates } : {}),
+    upgrades,
+  }
+}
+
 const prodStart = (u: Json): string => {
   const w = isObject(u.windows) ? u.windows.prod : null
   return isObject(w) && typeof w.start === 'string' ? w.start : ''
@@ -138,13 +231,15 @@ function normalizeCustomer(c: Json): Json {
     currentPatch: '',
     releaseCheckedAt: null,
     documents: [],
+    contacts: [],
+    templateId: '',
     ...c,
     envNames: { ...DEFAULT_ENV_NAMES, ...names },
   }
 }
 
 function normalizeWindow(w: unknown): unknown {
-  return isObject(w) && !isObject(w.goNoGo) ? { ...w, goNoGo: newGoNoGo() } : w
+  return isObject(w) && typeof w.chg !== 'string' ? { ...w, chg: '' } : w
 }
 
 function normalizeUpgrade(u: Json): Json {
@@ -159,7 +254,9 @@ function normalizeUpgrade(u: Json): Json {
   return {
     documents: [],
     lessonsLearned: '',
+    templateId: DEFAULT_TEMPLATE_ID,
     ...u,
+    goNoGo: isObject(u.goNoGo) ? u.goNoGo : newGoNoGo(),
     windows,
     extraWindows: list(u.extraWindows).map((x) => normalizeWindow(x)),
     tasks: Array.isArray(u.tasks)
@@ -173,7 +270,9 @@ function normalizeUpgrade(u: Json): Json {
 /** Fill in fields that are missing (e.g. a hand-edited file) without touching existing values. */
 function normalize(doc: Json): Json {
   const settings = isObject(doc.settings) ? doc.settings : {}
-  const template = isObject(doc.template) ? doc.template : {}
+  const templates = list(doc.templates).filter((t) => Array.isArray(t.steps))
+  if (!templates.some((t) => t.id === DEFAULT_TEMPLATE_ID))
+    templates.unshift(defaultTemplate() as unknown as Json)
   return {
     ...doc,
     updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : new Date().toISOString(),
@@ -181,7 +280,7 @@ function normalize(doc: Json): Json {
     customers: Array.isArray(doc.customers)
       ? doc.customers.map((c) => (isObject(c) ? normalizeCustomer(c) : c))
       : [],
-    template: Array.isArray(template.steps) ? template : defaultTemplate(),
+    templates,
     upgrades: Array.isArray(doc.upgrades)
       ? doc.upgrades.map((u) => (isObject(u) ? normalizeUpgrade(u) : u))
       : [],

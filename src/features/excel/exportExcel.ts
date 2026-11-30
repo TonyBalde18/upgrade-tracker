@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import type { Workbook } from 'exceljs'
 import { useTracker } from '@/store/tracker'
 import { useUi } from '@/store/ui'
-import { todayIn } from '@/lib/dates'
+import { todayCet } from '@/lib/dates'
 import { isActiveUpgrade } from '@/lib/upgrade/logic'
 import { overviewRows, planModel, safeFileName, type PlanModel } from '@/lib/excel/model'
 import { renderOverviewSheet, renderPlanSheet, type PlanImages } from '@/lib/excel/render'
@@ -95,7 +95,7 @@ export function exportUpgradeExcel(upgradeId: string): Promise<void> {
     const { doc } = useTracker.getState()
     const upgrade = doc.upgrades.find((u) => u.id === upgradeId)
     if (!upgrade) throw new Error('Upgrade not found')
-    const plan = planModel(doc, upgrade, todayIn(doc.settings.displayTimeZone))
+    const plan = planModel(doc, upgrade, todayCet())
     const wb = await newWorkbook()
     renderPlanSheet(wb, plan, await imagesFor(plan))
     await download(wb, plan.fileName)
@@ -120,7 +120,7 @@ export function exportOverviewExcel(): Promise<void> {
       toast('No active upgrades to export')
       return null
     }
-    const today = todayIn(doc.settings.displayTimeZone)
+    const today = todayCet()
     const wb = await newWorkbook()
     const rows = overviewRows(doc, upgrades)
     renderOverviewSheet(wb, rows, today)

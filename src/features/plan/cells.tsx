@@ -45,6 +45,7 @@ export function TextCell({
   ariaLabel,
   className,
   col,
+  list,
 }: {
   value: string
   onCommit: (v: string) => void
@@ -52,6 +53,8 @@ export function TextCell({
   ariaLabel: string
   className?: string
   col: string
+  /** id of a <datalist> with suggestions (free text stays allowed) */
+  list?: string
 }) {
   const { draft, setDraft, focused } = useDraft(value)
   const cancelled = useRef(false)
@@ -76,6 +79,7 @@ export function TextCell({
         aria-label={ariaLabel}
         placeholder={placeholder}
         title={draft}
+        list={list}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={() => {
           focused.current = true

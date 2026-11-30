@@ -9,12 +9,12 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 
-const NONE = '__none__'
 const PICK = '__pick__'
 
-/** Change several selected steps at once: status, owner, assignee, assigned to, dates. */
+/** Change several selected steps at once: status, Assigned to, dates. */
 export function BulkBar({
   upgradeId,
+  suggestions,
   settings,
   ids,
   total,
@@ -22,6 +22,8 @@ export function BulkBar({
   onSelectAll,
 }: {
   upgradeId: string
+  /** names offered for Assigned to */
+  suggestions: string[]
   settings: Settings
   ids: string[]
   total: number
@@ -29,6 +31,7 @@ export function BulkBar({
   onSelectAll: () => void
 }) {
   const [days, setDays] = useState('')
+  const [who, setWho] = useState('')
 
   const apply = (patch: BulkPatch, what: string) => {
     const n = bulkUpdateTasks(upgradeId, ids, patch)
@@ -39,7 +42,6 @@ export function BulkBar({
     label: string,
     values: string[] | { value: string; label: string }[],
     onPick: (v: string) => void,
-    withNobody = false,
   ) => {
     const options = values.map((o) => (typeof o === 'string' ? { value: o, label: o } : o))
     return (
@@ -48,12 +50,8 @@ export function BulkBar({
           size="sm"
           ariaLabel={`Set ${label} of the selected steps`}
           value={PICK}
-          onChange={(v) => v !== PICK && onPick(v === NONE ? '' : v)}
-          options={[
-            { value: PICK, label },
-            ...(withNobody ? [{ value: NONE, label: 'Nobody' }] : []),
-            ...options,
-          ]}
+          onChange={(v) => v !== PICK && onPick(v)}
+          options={[{ value: PICK, label }, ...options]}
         />
       </div>
     )
@@ -84,14 +82,32 @@ export function BulkBar({
             `status ${settings.taskStatuses.find((s) => s.id === v)?.label ?? v}`,
           ),
       )}
-      {pick(
-        'Assigned to…',
-        settings.people,
-        (v) => apply({ assignedTo: v }, `assigned to ${v || 'nobody'}`),
-        true,
-      )}
-      {pick('Owner…', settings.owners, (v) => apply({ owner: v }, `owner ${v}`))}
-      {pick('Assignee…', settings.assignees, (v) => apply({ assignee: v }, `assignee ${v}`))}
+      <form
+        className="flex items-center gap-1"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const v = who.trim()
+          apply({ assignedTo: v }, `assigned to ${v || 'nobody'}`)
+          setWho('')
+        }}
+      >
+        <Input
+          value={who}
+          onChange={(e) => setWho(e.target.value)}
+          list="assign-suggestions-bulk"
+          placeholder="Assigned to…"
+          aria-label="Assign the selected steps to"
+          className="h-8 w-40 text-xs"
+        />
+        <datalist id="assign-suggestions-bulk">
+          {suggestions.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+        <Button size="sm" type="submit">
+          {who.trim() ? 'Assign' : 'Unassign'}
+        </Button>
+      </form>
       <form
         className="flex items-center gap-1"
         onSubmit={(e) => {

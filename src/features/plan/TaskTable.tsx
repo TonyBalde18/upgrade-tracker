@@ -33,21 +33,19 @@ import {
   type Phase,
   type Settings,
   type Task,
-  type Template,
   type Upgrade,
 } from '@/lib/model/types'
 import { phaseTone } from '@/theme/brand'
 import { statusCategory } from '@/lib/template/schedule'
-import { diffDaysIso, zoneAbbr } from '@/lib/dates'
+import { diffDaysIso } from '@/lib/dates'
 import { addTask, deleteTask, reorderTask, updateTask } from '@/store/upgradeActions'
 import { undo } from '@/store/tracker'
-import { useUi } from '@/store/ui'
 import { useIsViewer } from '@/store/auth'
-import { phaseLabel } from '@/lib/upgrade/logic'
+import { assignSuggestions, phaseLabel } from '@/lib/upgrade/logic'
 import { BulkBar } from './BulkBar'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/components/ui/cn'
-import { DateCell, PickCell, StatusCell, TextCell, TimeCell } from './cells'
+import { DateCell, StatusCell, TextCell, TimeCell } from './cells'
 import { GanttHeader, GanttTrack, computeRange, useElementWidth, type DayRange } from './gantt'
 
 export type TableMode = 'split' | 'table'
@@ -63,7 +61,7 @@ const COLS: Record<TableMode, Col[]> = {
     { key: 'select', label: '', width: 26 },
     { key: 'handle', label: '', width: 22 },
     { key: 'name', label: 'Step', width: 260 },
-    { key: 'assignedTo', label: 'Assigned to', width: 116 },
+    { key: 'assignedTo', label: 'Assigned to', width: 140 },
     { key: 'status', label: 'Status', width: 148 },
     { key: 'start', label: 'Start', width: 124 },
     { key: 'end', label: 'End', width: 124 },
@@ -73,9 +71,7 @@ const COLS: Record<TableMode, Col[]> = {
     { key: 'select', label: '', width: 26 },
     { key: 'handle', label: '', width: 22 },
     { key: 'name', label: 'Step', width: 300 },
-    { key: 'owner', label: 'Owner', width: 116 },
-    { key: 'assignee', label: 'Assignee', width: 108 },
-    { key: 'assignedTo', label: 'Assigned to', width: 124 },
+    { key: 'assignedTo', label: 'Assigned to', width: 180 },
     { key: 'status', label: 'Status', width: 148 },
     { key: 'start', label: 'Start', width: 124 },
     { key: 'end', label: 'End', width: 124 },
@@ -86,8 +82,11 @@ const COLS: Record<TableMode, Col[]> = {
   ],
 }
 
-const ROW_H = 44
-const ROW_H_COMPACT = 32
+/** Rows are compact: more steps fit on screen. */
+const ROW_H = 32
+
+/** Suggestions for the free-text "Assigned to" cells. */
+const ASSIGN_LIST = 'assign-suggestions'
 
 /** Only http(s) links are rendered as links (never javascript: or data:). */
 export function safeUrl(u: string): string | null {
@@ -104,7 +103,6 @@ interface RowProps {
   cols: Col[]
   leftWidth: number
   gantt: { range: DayRange; dayW: number; today: string } | null
-  anchorZone: string
   highlight: boolean
   onStatus: (task: Task, status: string) => void
   selected: boolean
@@ -119,7 +117,6 @@ const TaskRow = memo(function TaskRow({
   cols,
   leftWidth,
   gantt,
-  anchorZone,
   highlight,
   onStatus,
   selected,
@@ -193,7 +190,7 @@ const TaskRow = memo(function TaskRow({
             />
             {task.time && (
               <Tooltip
-                content={`${task.time.start}${task.time.end ? ` to ${task.time.end}` : ''} ${zoneAbbr(task.time.timeZone)} (${task.time.timeZone})`}
+                content={`${task.time.start}${task.time.end ? ` to ${task.time.end}` : ''} CET`}
               >
                 <span className="shrink-0 rounded bg-surface-3 px-1.5 py-0.5 text-[0.65rem] text-muted tabular">
                   {task.time.start}
@@ -207,33 +204,13 @@ const TaskRow = memo(function TaskRow({
             )}
           </div>
         )
-      case 'owner':
-        return (
-          <PickCell
-            col="owner"
-            value={task.owner}
-            options={settings.owners}
-            ariaLabel="Owner"
-            onCommit={(owner) => upd({ owner })}
-          />
-        )
-      case 'assignee':
-        return (
-          <PickCell
-            col="assignee"
-            value={task.assignee}
-            options={settings.assignees}
-            ariaLabel="Assignee"
-            onCommit={(assignee) => upd({ assignee })}
-          />
-        )
       case 'assignedTo':
         return (
-          <PickCell
+          <TextCell
             col="assignedTo"
             value={task.assignedTo}
-            options={settings.people}
-            emptyLabel="Nobody"
+            list={ASSIGN_LIST}
+            placeholder="Nobody"
             ariaLabel="Assigned to"
             onCommit={(assignedTo) => upd({ assignedTo })}
           />
@@ -272,18 +249,8 @@ const TaskRow = memo(function TaskRow({
             col="time"
             value={task.time?.start ?? null}
             ariaLabel="Time"
-            title={task.time ? `${task.time.timeZone}` : `Zone: ${anchorZone}`}
-            onCommit={(v) =>
-              upd({
-                time: v
-                  ? {
-                      start: v,
-                      end: task.time?.end ?? null,
-                      timeZone: task.time?.timeZone ?? anchorZone,
-                    }
-                  : null,
-              })
-            }
+            title="CET"
+            onCommit={(v) => upd({ time: v ? { start: v, end: task.time?.end ?? null } : null })}
           />
         )
       case 'notes':
@@ -384,7 +351,7 @@ const TaskRow = memo(function TaskRow({
             milestone: task.kind === 'milestone',
             category: cat,
             label: task.name,
-            detail: [task.assignedTo, task.owner, task.assignee].filter(Boolean).join(' · '),
+            detail: task.assignedTo,
           }}
         />
       )}
@@ -395,7 +362,6 @@ const TaskRow = memo(function TaskRow({
 export function TaskTable({
   upgrade,
   settings,
-  template,
   mode,
   today,
   highlightTaskId,
@@ -404,7 +370,6 @@ export function TaskTable({
 }: {
   upgrade: Upgrade
   settings: Settings
-  template: Template
   mode: TableMode
   today: string
   highlightTaskId: string | null
@@ -412,8 +377,7 @@ export function TaskTable({
   customer?: Customer
 }) {
   const [collapsed, setCollapsed] = useState<Set<Phase>>(new Set())
-  const compact = useUi((s) => s.compact)
-  const rowH = compact ? ROW_H_COMPACT : ROW_H
+  const rowH = ROW_H
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [lastPicked, setLastPicked] = useState<string | null>(null)
   const { ref: scrollRef, width } = useElementWidth<HTMLDivElement>()
@@ -478,14 +442,7 @@ export function TaskTable({
     [mode, range, dayW, today],
   )
 
-  const stepAnchor = useMemo(
-    () => new Map(template.steps.map((s) => [s.id, s.anchor])),
-    [template.steps],
-  )
-  const zoneOf = (t: Task) => {
-    const env = (t.templateStepId && stepAnchor.get(t.templateStepId)) || 'dev'
-    return upgrade.windows[env]?.timeZone ?? upgrade.windows.dev.timeZone
-  }
+  const suggestions = useMemo(() => assignSuggestions(settings, customer), [settings, customer])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -521,9 +478,15 @@ export function TaskTable({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <datalist id={ASSIGN_LIST}>
+        {suggestions.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
       {selected.size > 0 && (
         <BulkBar
           upgradeId={upgrade.id}
+          suggestions={suggestions}
           settings={settings}
           ids={[...selected]}
           onClear={() => setSelected(new Set())}
@@ -634,18 +597,30 @@ export function TaskTable({
                         </button>
                       </Tooltip>
                     </div>
-                    {gantt && starts[0] && (
+                    {gantt && (
                       <div className="relative" style={{ width: range.days * dayW }}>
-                        <div
-                          className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full opacity-40"
-                          style={{
-                            left: diffDaysIso(starts[0], range.start) * dayW,
-                            width:
-                              (diffDaysIso(ends[ends.length - 1] ?? starts[0], starts[0]) + 1) *
-                              dayW,
-                            backgroundColor: `var(--tone-${tone}-solid)`,
-                          }}
-                        />
+                        {(() => {
+                          const ti = diffDaysIso(today, range.start)
+                          return ti >= 0 && ti < range.days ? (
+                            <div
+                              className="absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-accent"
+                              style={{ left: ti * dayW + dayW / 2 }}
+                              aria-hidden
+                            />
+                          ) : null
+                        })()}
+                        {starts[0] && (
+                          <div
+                            className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full opacity-40"
+                            style={{
+                              left: diffDaysIso(starts[0], range.start) * dayW,
+                              width:
+                                (diffDaysIso(ends[ends.length - 1] ?? starts[0], starts[0]) + 1) *
+                                dayW,
+                              backgroundColor: `var(--tone-${tone}-solid)`,
+                            }}
+                          />
+                        )}
                       </div>
                     )}
                   </div>
@@ -671,7 +646,6 @@ export function TaskTable({
                               cols={cols}
                               leftWidth={leftWidth}
                               gantt={gantt}
-                              anchorZone={zoneOf(t)}
                               highlight={t.id === highlightTaskId}
                               onStatus={onStatus}
                               selected={selected.has(t.id)}

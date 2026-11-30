@@ -44,23 +44,31 @@ export function Release({
   )
 }
 
-/** "Zurich → Australia", each with its logo. */
+/** "Zurich P4 → Australia", each with its logo; the patch is optional. */
 export function ReleasePath({
   from,
   to,
   size = 16,
   className,
   toClassName,
+  fromPatch,
 }: {
   from: string
   to: string
   size?: number
   className?: string
   toClassName?: string
+  /** the patch the customer runs today, e.g. "P4" */
+  fromPatch?: string
 }) {
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)}>
       <Release family={from} size={size} />
+      {fromPatch && (
+        <span className="shrink-0 rounded bg-surface-3 px-1 text-[0.85em] leading-snug font-medium tabular">
+          {fromPatch}
+        </span>
+      )}
       <ArrowRight
         className="shrink-0 text-accent-text"
         style={{ width: size * 0.8, height: size * 0.8 }}

@@ -7,10 +7,17 @@
  *  - stable UIDs (<upgradeId>-<taskId>@upgrade-tracker) and a SEQUENCE that grows
  *    every time the item changes, so re-importing updates instead of duplicating
  */
-import { addDaysIso, addHoursToHHmm, zonedToInstant } from '@/lib/dates'
-import type { Customer, Settings, Task, Template, Upgrade, UpgradeWindow } from '@/lib/model/types'
+import { addDaysIso, addHoursToHHmm, cetAbbr, cetInstant } from '@/lib/dates'
+import type {
+  Customer,
+  NamedTemplate,
+  Settings,
+  Task,
+  Upgrade,
+  UpgradeWindow,
+} from '@/lib/model/types'
 import { statusCategory } from '@/lib/template/schedule'
-import { allWindows, windowOfTask } from '@/lib/upgrade/logic'
+import { allWindows, templateById, windowOfTask } from '@/lib/upgrade/logic'
 
 export type IcsScope = 'windows' | 'milestones' | 'all'
 
@@ -114,7 +121,7 @@ export interface IcsInput {
   upgrades: Upgrade[]
   customers: Customer[]
   settings: Settings
-  template: Template
+  templates: NamedTemplate[]
   scope: IcsScope
   /** link back to the app, e.g. https://tonybalde18.github.io/upgrade-tracker/ */
   appUrl: string
@@ -129,7 +136,7 @@ function describe(lines: (string | false | null | undefined)[]): string {
 
 /** Build the events for one or more upgrades. */
 export function buildEvents(input: IcsInput): VEvent[] {
-  const { upgrades, customers, settings, template, scope, appUrl, from } = input
+  const { upgrades, customers, settings, templates, scope, appUrl, from } = input
   const events: VEvent[] = []
   for (const u of upgrades) {
     const c = customers.find((x) => x.id === u.customerId)
@@ -137,18 +144,18 @@ export function buildEvents(input: IcsInput): VEvent[] {
     const link = appUrl ? `${appUrl}#/upgrades/${u.id}` : ''
     const upgradeCancelled =
       statusCategory(settings.scheduleStatuses, u.scheduleStatus) === 'cancelled'
-    const caseLine = u.snCaseUrl ? `ServiceNow case: ${u.snCaseUrl}` : null
+    const template = templateById(templates, u.templateId)
+    const go = u.goNoGo
+    const goLine =
+      go.decision !== 'pending' &&
+      `Go / No-Go: ${go.decision === 'go' ? 'Go' : 'No-Go'}${go.date ? ` (${go.date})` : ''}${go.by ? ` by ${go.by}` : ''}`
 
     for (const nw of allWindows(u, c)) {
       const w: UpgradeWindow = nw.window
       // standard windows keep their old uid ("window-dev"), extra ones use their id
       const uidKey = nw.extra ? `window-x-${nw.extra.id}` : `window-${nw.key}`
-      let start: Date
-      try {
-        start = zonedToInstant(w.start, w.timeZone)
-      } catch {
-        continue
-      }
+      const start = cetInstant(w.start)
+      if (Number.isNaN(start.getTime())) continue
       const end = new Date(
         start.getTime() + (w.durationHours || settings.defaultWindowDurationHours || 3) * 3_600_000,
       )
@@ -160,11 +167,10 @@ export function buildEvents(input: IcsInput): VEvent[] {
         summary: `${tag} Upgrade ${nw.label} → ${u.family}`,
         description: describe([
           `${u.fromFamily} → ${u.family} (${u.cycle})`,
-          `${nw.label} window: ${w.start.slice(0, 10)} ${w.start.slice(11)} to ${addHoursToHHmm(w.start.slice(11, 16), w.durationHours)} (${w.timeZone})`,
+          `${nw.label} window: ${w.start.slice(0, 10)} ${w.start.slice(11)} to ${addHoursToHHmm(w.start.slice(11, 16), w.durationHours)} ${cetAbbr(start)}`,
+          w.chg && `CHG: ${w.chg}`,
           `Status: ${status?.label ?? 'Unknown'}`,
-          w.goNoGo.decision !== 'pending' &&
-            `Go / No-Go: ${w.goNoGo.decision === 'go' ? 'Go' : 'No-Go'}${w.goNoGo.date ? ` (${w.goNoGo.date})` : ''}${w.goNoGo.by ? ` by ${w.goNoGo.by}` : ''}`,
-          caseLine,
+          nw.key === 'prod' && goLine,
           link && `Open in Upgrade Tracker: ${link}`,
         ]),
         start: { instant: start },
@@ -186,7 +192,7 @@ export function buildEvents(input: IcsInput): VEvent[] {
       if (windowOfTask(u, template, t.id)) continue
       const endDate = t.end ?? t.start
       if (from && endDate < from) continue
-      events.push(taskEvent(u, t, tag, link, caseLine, settings, upgradeCancelled))
+      events.push(taskEvent(u, t, tag, link, settings, upgradeCancelled))
     }
   }
   return events
@@ -197,19 +203,16 @@ function taskEvent(
   t: Task,
   tag: string,
   link: string,
-  caseLine: string | null,
   settings: Settings,
   cancelled: boolean,
 ): VEvent {
   const status = settings.taskStatuses.find((s) => s.id === t.status)
   const description = describe([
     `${u.fromFamily} → ${u.family} (${u.cycle}) · ${t.phase}`,
-    `Owner: ${t.owner}`,
-    `Assignee: ${t.assignee}`,
+    t.assignedTo && `Assigned to: ${t.assignedTo}`,
     `Status: ${status?.label ?? 'Unknown'}`,
     t.notes && `Notes: ${t.notes}`,
     t.link && `Link: ${t.link}`,
-    caseLine,
     link && `Open in Upgrade Tracker: ${link}`,
   ])
   const endDate = t.end ?? t.start!
@@ -217,16 +220,12 @@ function taskEvent(
   let end: VEvent['end'] = { date: addDaysIso(endDate, 1) }
   // single-day steps with a time of day become timed events (e.g. a 10:00 call)
   if (t.time && t.start === endDate) {
-    try {
-      const s = zonedToInstant(`${t.start}T${t.time.start}`, t.time.timeZone)
-      let e = t.time.end
-        ? zonedToInstant(`${t.start}T${t.time.end}`, t.time.timeZone)
-        : new Date(s.getTime() + 3_600_000)
-      if (e <= s) e = new Date(e.getTime() + 86_400_000)
+    const s = cetInstant(`${t.start}T${t.time.start}`)
+    let e = t.time.end ? cetInstant(`${t.start}T${t.time.end}`) : new Date(s.getTime() + 3_600_000)
+    if (e <= s) e = new Date(e.getTime() + 86_400_000)
+    if (!Number.isNaN(s.getTime()) && !Number.isNaN(e.getTime())) {
       start = { instant: s }
       end = { instant: e }
-    } catch {
-      /* keep all-day */
     }
   }
   return {

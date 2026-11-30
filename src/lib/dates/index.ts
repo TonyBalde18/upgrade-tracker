@@ -1,9 +1,9 @@
 /**
  * Date helpers. Conventions:
- *  - Calendar dates are ISO strings "YYYY-MM-DD" and are handled as plain dates
- *    (no time zone), so they never drift when the display zone changes.
- *  - Window start times are "YYYY-MM-DDTHH:mm" in a named IANA zone and are
- *    converted to real instants with date-fns-tz.
+ *  - Calendar dates are ISO strings "YYYY-MM-DD" and are handled as plain dates.
+ *  - Every time in the app is Central European time (CET, CEST in summer), like
+ *    Zurich. "YYYY-MM-DDTHH:mm" is converted to a real instant only for calendar
+ *    files and countdowns.
  */
 import {
   addDays,
@@ -84,6 +84,29 @@ export function isoWeekOf(iso: IsoDate): IsoWeek {
 
 // ---------------------------------------------------------------------------
 // Time zones
+
+/** The one zone of the app: Central European time, with summer time. */
+export const CET: TimeZone = 'Europe/Zurich'
+
+/** The real instant of a CET date-time. */
+export function cetInstant(local: LocalDateTime): Date {
+  return fromZonedTime(local, CET)
+}
+
+/** "CET" or "CEST" at that moment. */
+export function cetAbbr(at: Date = new Date()): string {
+  return zoneAbbr(CET, at)
+}
+
+/** Today's date in CET. */
+export function todayCet(now: Date = new Date()): IsoDate {
+  return formatInTimeZone(now, CET, 'yyyy-MM-dd')
+}
+
+/** The current CET wall-clock time. */
+export function nowCet(now: Date = new Date()): Date {
+  return toZonedTime(now, CET)
+}
 
 /** The real instant of a local date-time in a zone. */
 export function zonedToInstant(local: LocalDateTime, tz: TimeZone): Date {

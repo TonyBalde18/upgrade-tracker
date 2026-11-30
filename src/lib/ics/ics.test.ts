@@ -7,7 +7,7 @@ const doc = buildDemoDoc(now)
 const base = {
   customers: doc.customers,
   settings: doc.settings,
-  template: doc.template,
+  templates: doc.templates,
   appUrl: 'https://tonybalde18.github.io/upgrade-tracker/',
   now,
 }
@@ -90,7 +90,7 @@ describe('calendar content', () => {
     expect(unfolded).toContain(
       `DTEND;VALUE=DATE:${endPlusOne.toISOString().slice(0, 10).replace(/-/g, '')}`,
     )
-    expect(unfolded).toMatch(/DESCRIPTION:.*Owner: P4M\\nAssignee: MS team\\nStatus: /)
+    expect(unfolded).toMatch(/DESCRIPTION:.*Assigned to: MS team\\nStatus: /)
   })
 
   it('respects the scope and skips N/A and window tasks', () => {

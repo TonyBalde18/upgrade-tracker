@@ -33,7 +33,6 @@ export type PhaseData = {
   step: PhaseFlowStep
   tasks: Task[]
   windowStart: string | null
-  windowZone: string | null
   expanded: boolean
   width: number
 }
@@ -124,7 +123,6 @@ export function buildGraph({ upgrades, customers, settings, expanded }: BuildInp
           step,
           tasks: u.tasks.filter((t) => t.phase === step.phase).sort((a, b) => a.order - b.order),
           windowStart: win?.start ?? null,
-          windowZone: win?.timeZone ?? null,
           expanded: expanded.has(id),
           width: NODE_W,
         },

@@ -29,7 +29,7 @@ describe('splitDoc / joinParts', () => {
       schemaVersion: doc.schemaVersion,
       updatedAt: doc.updatedAt,
       settings: doc.settings,
-      template: doc.template,
+      templates: doc.templates,
       customerOrder: doc.customers.map((c) => c.id),
       upgradeOrder: doc.upgrades.map((u) => u.id),
     }
@@ -69,7 +69,7 @@ describe('splitDoc / joinParts', () => {
     parts.delete(CORE_ID)
     const joined = joinParts(parts)!
     expect(joined.customers.length).toBe(doc.customers.length)
-    expect(joined.template.steps.length).toBeGreaterThan(0)
+    expect(joined.templates[0]!.steps.length).toBeGreaterThan(0)
   })
 
   it('throws on unreadable data instead of guessing', () => {
@@ -139,7 +139,7 @@ describe('describePart', () => {
   it('names parts for error messages', () => {
     const doc = buildDemoDoc()
     const c = doc.customers[0]!
-    expect(describePart(CORE_ID, doc)).toBe('settings and template')
+    expect(describePart(CORE_ID, doc)).toBe('settings and templates')
     expect(describePart(`c_${c.id}`, doc)).toBe(`customer ${c.name}`)
     expect(describePart(`u_${doc.upgrades[0]!.id}`, doc)).toMatch(/^upgrade /)
   })

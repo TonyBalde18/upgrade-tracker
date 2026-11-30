@@ -8,14 +8,14 @@ import { dependentTaskIds, nightOf, phaseFlow, phaseSpans, prodClashes, windowPo
 const now = new Date('2026-11-04T10:00:00Z')
 const settings = defaultSettings()
 
-function withProd(u: Upgrade, customerId: string, start: string, tz = 'Europe/Zurich'): Upgrade {
+function withProd(u: Upgrade, customerId: string, start: string): Upgrade {
   return {
     ...u,
     id: `${customerId}-u`,
     customerId,
     windows: {
       ...u.windows,
-      prod: makeWindow(start.slice(0, 10), start.slice(11), tz, 3, 'ws-planned', now),
+      prod: makeWindow(start.slice(0, 10), start.slice(11), 3, 'ws-planned', now),
     },
   }
 }
@@ -29,12 +29,12 @@ describe('nights', () => {
 })
 
 describe('window position', () => {
-  it('converts to the display zone', () => {
-    const w = makeWindow('2026-11-24', '00:15', 'Europe/Zurich', 3, 'ws-planned', now)
-    const p = windowPosition(w, 'Europe/Lisbon')
-    expect(p.local).toBe('2026-11-23T23:15')
-    expect(p.date).toBe('2026-11-23')
-    expect(p.fraction).toBeCloseTo((23 * 60 + 15) / 1440)
+  it('places a window at its CET date and time of day', () => {
+    const w = makeWindow('2026-11-24', '00:15', 3, 'ws-planned', now)
+    const p = windowPosition(w)
+    expect(p.local).toBe('2026-11-24T00:15')
+    expect(p.date).toBe('2026-11-24')
+    expect(p.fraction).toBeCloseTo(15 / 1440)
   })
 })
 
@@ -42,10 +42,7 @@ describe('PROD clashes', () => {
   const base = buildDemoDoc(now).upgrades[0]!
 
   it('flags two customers on the same night, even across midnight and zones', () => {
-    const ups = [
-      withProd(base, 'a', '2026-12-01T00:15'),
-      withProd(base, 'b', '2026-11-30T22:00', 'Europe/London'),
-    ]
+    const ups = [withProd(base, 'a', '2026-12-01T00:15'), withProd(base, 'b', '2026-11-30T23:00')]
     const { nights, weeks } = prodClashes(ups, settings)
     expect(nights).toHaveLength(1)
     expect(nights[0]!.entries.map((e) => e.customerId)).toEqual(['b', 'a'])
@@ -111,7 +108,7 @@ describe('phase spans', () => {
 describe('dependent tasks', () => {
   it('lists the tasks anchored on a window', () => {
     const doc = buildDemoDoc(now)
-    const anchors = new Map(doc.template.steps.map((s) => [s.id, s.anchor]))
+    const anchors = new Map(doc.templates[0]!.steps.map((s) => [s.id, s.anchor]))
     expect(dependentTaskIds(doc.upgrades[0]!, anchors, 'prod')).toHaveLength(9)
     expect(dependentTaskIds(doc.upgrades[1]!, anchors, 'uat')).toHaveLength(0)
   })

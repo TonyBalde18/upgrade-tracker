@@ -40,7 +40,7 @@ describe('overdue and blocked', () => {
 describe('agenda', () => {
   const items = agenda(doc, today, addDaysIso(today, 6))
 
-  it('includes windows with converted local time', () => {
+  it('includes windows with their CET time', () => {
     const w = items.filter((i) => i.kind === 'window')
     // Acme PROD (+4), Contoso DEV (+4), Globex DEV (+6)
     expect(w.map((i) => `${i.upgrade.customerId}:${i.env}`).sort()).toEqual([
@@ -48,10 +48,9 @@ describe('agenda', () => {
       'demo-contoso:dev',
       'demo-globex:dev',
     ])
-    // 00:15 Zurich = 23:15 Lisbon, the day before
     const acme = w.find((i) => i.upgrade.customerId === 'demo-acme')!
-    expect(acme.time).toBe('23:15')
-    expect(acme.date).toBe(addDaysIso(today, 3))
+    expect(acme.time).toBe('00:15')
+    expect(acme.date).toBe(addDaysIso(today, 4))
   })
 
   it('shows calls as calls and multi-day tasks as start + due', () => {

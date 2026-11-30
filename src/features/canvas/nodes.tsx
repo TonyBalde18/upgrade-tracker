@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { useTracker } from '@/store/tracker'
 import { updateTask } from '@/store/upgradeActions'
-import { formatDay, zoneAbbr, zonedToInstant } from '@/lib/dates'
+import { formatDay } from '@/lib/dates'
 import { firstStatusOf, statusCategory } from '@/lib/template/schedule'
 import { phaseTone } from '@/theme/brand'
 import { useReducedMotion } from '@/theme/motion'
@@ -103,7 +103,7 @@ function shortRange(start: string, end: string): string {
 }
 
 export const PhaseNodeView = memo(function PhaseNodeView({ data }: NodeProps<PhaseNode>) {
-  const { step, tasks, windowStart, windowZone, expanded, width, upgradeId } = data
+  const { step, tasks, windowStart, expanded, width, upgradeId } = data
   const settings = useTracker((s) => s.doc.settings)
   const reduced = useReducedMotion()
   const tone = phaseTone[step.phase]
@@ -112,14 +112,7 @@ export const PhaseNodeView = memo(function PhaseNodeView({ data }: NodeProps<Pha
   const doneId = firstStatusOf(settings.taskStatuses, 'done')?.id
   const plannedId = firstStatusOf(settings.taskStatuses, 'planned')?.id
 
-  let zone = ''
-  if (windowStart && windowZone) {
-    try {
-      zone = zoneAbbr(windowZone, zonedToInstant(windowStart, windowZone))
-    } catch {
-      zone = ''
-    }
-  }
+  const zone = windowStart ? 'CET' : ''
 
   const stateCls = {
     done: 'border-transparent text-[#0F0100]',

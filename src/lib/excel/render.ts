@@ -19,8 +19,8 @@ const HEADER_FILL = 'FF262626'
 const PHASE_FILL = 'FFF2F2F2'
 const WEEKEND_FILL = 'FFEDEDED'
 const GRID = 'FFD9D9D9'
-const LABEL_COLS = 7 // Step, Assigned to, Owner, Assignee, Status, Start, End
-const LABEL_HEADERS = ['Step', 'Assigned to', 'Owner', 'Assignee', 'Status', 'Start', 'End']
+const LABEL_COLS = 5 // Step, Assigned to, Status, Start, End
+const LABEL_HEADERS = ['Step', 'Assigned to', 'Status', 'Start', 'End']
 const STEP_COL_CHARS = 46
 
 /** Rows needed for a wrapped step name in the step column. */
@@ -79,9 +79,7 @@ export function renderPlanSheet(wb: Workbook, plan: PlanModel, images: PlanImage
   const lastCol = LABEL_COLS + Math.max(1, plan.days.length)
   ws.columns = [
     { width: STEP_COL_CHARS },
-    { width: 16 },
-    { width: 14 },
-    { width: 12 },
+    { width: 22 },
     { width: 14 },
     { width: 13 },
     { width: 13 },
@@ -108,7 +106,7 @@ export function renderPlanSheet(wb: Workbook, plan: PlanModel, images: PlanImage
   ws.mergeCells(3, 1, 3, LABEL_COLS)
   ws.getRow(3).height = 18
 
-  // one row per window: name | date and time | Go / No-Go
+  // one row per window: name and date | CHG | Go / No-Go (PROD)
   plan.windows.forEach((w, i) => {
     const r = WIN_ROW + i
     const name = ws.getCell(r, 1)
@@ -119,9 +117,15 @@ export function renderPlanSheet(wb: Workbook, plan: PlanModel, images: PlanImage
       ],
     }
     name.alignment = { vertical: 'middle', indent: 1 }
-    ws.mergeCells(r, 1, r, 4)
+    ws.mergeCells(r, 1, r, 2)
+    if (w.chg) {
+      const c = ws.getCell(r, 3)
+      c.value = w.chg
+      c.font = { size: 10, color: { argb: INK } }
+      c.alignment = { vertical: 'middle', horizontal: 'center' }
+    }
     if (w.goNoGo) {
-      const g = ws.getCell(r, 5)
+      const g = ws.getCell(r, 4)
       g.value = `Go / No-Go: ${w.goNoGo}`
       const color = w.goNoGo.startsWith('Go')
         ? 'FF00B050'
@@ -130,7 +134,7 @@ export function renderPlanSheet(wb: Workbook, plan: PlanModel, images: PlanImage
           : MUTED
       g.font = { size: 10, bold: w.goNoGo !== 'Pending', color: { argb: color } }
       g.alignment = { vertical: 'middle' }
-      ws.mergeCells(r, 5, r, LABEL_COLS)
+      ws.mergeCells(r, 4, r, LABEL_COLS)
     }
     ws.getRow(r).height = 18
   })
@@ -210,8 +214,6 @@ export function renderPlanSheet(wb: Workbook, plan: PlanModel, images: PlanImage
     const values: (string | Date | null)[] = [
       row.name,
       row.assignedTo,
-      row.owner,
-      row.assignee,
       row.status,
       row.start ? excelDate(row.start) : null,
       row.end ? excelDate(row.end) : null,
@@ -225,12 +227,12 @@ export function renderPlanSheet(wb: Workbook, plan: PlanModel, images: PlanImage
         vertical: 'middle',
         horizontal: i === 0 ? 'left' : 'center',
         indent: i === 0 ? 1 : 0,
-        wrapText: i <= 3,
+        wrapText: i <= 1,
       }
-      if (i >= 5) cell.numFmt = 'ddd dd mmm yy'
+      if (i >= 3) cell.numFmt = 'ddd dd mmm yy'
     })
     if (style) {
-      const status = ws.getCell(r, 5)
+      const status = ws.getCell(r, 3)
       status.fill = solid(style.fill)
       status.font = { size: 9, bold: true, color: { argb: style.font } }
     }

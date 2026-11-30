@@ -9,8 +9,6 @@ interface PersistedUi {
    * "all customers". Shared by those views and remembered in this browser.
    */
   customerFilter: string[]
-  /** smaller rows in the plan and the timeline */
-  compact: boolean
 }
 
 interface UiState extends PersistedUi {
@@ -23,7 +21,6 @@ interface UiState extends PersistedUi {
   icsTarget: { kind: 'upgrade'; id: string } | { kind: 'upcoming' } | null
   setIcsTarget: (t: UiState['icsTarget']) => void
   setCustomerFilter: (ids: string[]) => void
-  toggleCompact: () => void
   openPalette: (query?: string) => void
   setPaletteOpen: (open: boolean) => void
   setNewUpgradeOpen: (open: boolean, customerId?: string) => void
@@ -32,14 +29,13 @@ interface UiState extends PersistedUi {
 const stored = readJson<Partial<PersistedUi>>(KEYS.ui) ?? {}
 
 function persist(s: PersistedUi) {
-  writeJson(KEYS.ui, { customerFilter: s.customerFilter, compact: s.compact })
+  writeJson(KEYS.ui, { customerFilter: s.customerFilter })
 }
 
 export const useUi = create<UiState>()((set, get) => ({
   customerFilter: Array.isArray(stored.customerFilter)
     ? stored.customerFilter.filter((x): x is string => typeof x === 'string')
     : [],
-  compact: stored.compact === true,
   paletteOpen: false,
   paletteQuery: '',
   newUpgradeOpen: false,
@@ -50,10 +46,6 @@ export const useUi = create<UiState>()((set, get) => ({
   },
   setCustomerFilter(customerFilter) {
     set({ customerFilter })
-    persist(get())
-  },
-  toggleCompact() {
-    set({ compact: !get().compact })
     persist(get())
   },
   openPalette(query = '') {

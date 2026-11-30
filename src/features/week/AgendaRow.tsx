@@ -2,16 +2,15 @@ import { memo } from 'react'
 import { Link } from 'react-router'
 import { Diamond, Phone } from 'lucide-react'
 import type { Customer, Settings, Task, Upgrade, EnvKey } from '@/lib/model/types'
-import { formatDay, zoneAbbr, zonedToInstant } from '@/lib/dates'
+import { formatDay } from '@/lib/dates'
 import { firstStatusOf, statusCategory } from '@/lib/template/schedule'
-import { windowPosition, windowTimeRange } from '@/lib/timeline'
+import { windowTimeRange } from '@/lib/timeline'
 import { windowByKey, windowName } from '@/lib/upgrade/logic'
 import type { AgendaKind } from '@/lib/agenda'
 import { updateTask, updateWindowByKey } from '@/store/upgradeActions'
 import { phaseTone } from '@/theme/brand'
 import { QuickToggle } from '@/components/ui/QuickToggle'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { Tooltip } from '@/components/ui/Tooltip'
 import { CustomerChip } from '@/components/ui/misc'
 import { cn } from '@/components/ui/cn'
 
@@ -52,13 +51,6 @@ export const AgendaRow = memo(function AgendaRow({
   if (windowKey && w) {
     const name = windowName(upgrade, windowKey, customer)
     const cat = statusCategory(settings.windowStatuses, w.status)
-    const pos = windowPosition(w, settings.displayTimeZone)
-    let instant: Date | null
-    try {
-      instant = zonedToInstant(w.start, w.timeZone)
-    } catch {
-      instant = null
-    }
     const done = cat === 'done'
     const tone = ENV_TONE[windowKey as EnvKey] ?? 'slate'
     return (
@@ -92,15 +84,10 @@ export const AgendaRow = memo(function AgendaRow({
               className="text-xs text-muted"
             />
           </div>
-          <Tooltip
-            content={`Original: ${formatDay(w.start.slice(0, 10))} ${windowTimeRange(w)} ${instant ? zoneAbbr(w.timeZone, instant) : ''} (${w.timeZone})`}
-          >
-            <div className="text-xs text-muted tabular">
-              <b className="text-text">{pos.local.slice(11)}</b>{' '}
-              {instant ? zoneAbbr(settings.displayTimeZone, instant) : ''} · {w.durationHours} h ·
-              original {w.start.slice(11)} {instant ? zoneAbbr(w.timeZone, instant) : w.timeZone}
-            </div>
-          </Tooltip>
+          <div className="text-xs text-muted tabular">
+            <b className="text-text">{windowTimeRange(w)}</b> CET · {w.durationHours} h
+            {w.chg && <span className="font-mono"> · {w.chg}</span>}
+          </div>
         </Link>
         <StatusBadge status={settings.windowStatuses.find((s) => s.id === w.status)} size="sm" />
       </div>
@@ -149,7 +136,7 @@ export const AgendaRow = memo(function AgendaRow({
             label={customer?.name ?? 'Unknown'}
           />
           <span>·</span>
-          <span>{[task.assignedTo, task.owner, task.assignee].filter(Boolean).join(' / ')}</span>
+          <span>{task.assignedTo || 'Nobody'}</span>
           {late != null && late > 0 && (
             <span className="font-semibold text-danger">
               · {late} day{late === 1 ? '' : 's'} late (due {formatDay(task.end, 'EEE d MMM')})

@@ -4,7 +4,7 @@
  */
 import { motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { addDaysIso, diffDaysIso, formatDay, isoWeekOf, parseDay, todayIn } from '@/lib/dates'
+import { addDaysIso, diffDaysIso, formatDay, isoWeekOf, parseDay, todayCet } from '@/lib/dates'
 import { format } from 'date-fns'
 import type { Phase, StatusCategory } from '@/lib/model/types'
 import { phaseTone } from '@/theme/brand'
@@ -73,8 +73,17 @@ export function GanttHeader({
     })
     return out
   }, [days])
+  const todayIdx = diffDaysIso(today, range.start)
   return (
     <div className="relative select-none" style={{ width: range.days * dayW }}>
+      {todayIdx >= 0 && todayIdx < range.days && (
+        <span
+          className="absolute top-0.5 z-10 -translate-x-1/2 rounded-full bg-accent px-1.5 text-[0.55rem] leading-4 font-bold text-accent-fg uppercase"
+          style={{ left: todayIdx * dayW + dayW / 2 }}
+        >
+          Today
+        </span>
+      )}
       <div className="relative h-5 border-b border-border">
         {months.map((m) => (
           <div
@@ -151,7 +160,7 @@ export function GanttTrack({
     >
       {todayIdx >= 0 && todayIdx < range.days && (
         <div
-          className="absolute top-0 bottom-0 w-px bg-accent/70"
+          className="absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-accent"
           style={{ left: todayIdx * dayW + dayW / 2 }}
           aria-hidden
         />
@@ -225,13 +234,12 @@ export function GanttTrack({
   )
 }
 
-/** Today in the display time zone, refreshed every minute. */
-export function useToday(tz: string): string {
-  const [today, setToday] = useState(() => todayIn(tz))
+/** Today (CET), refreshed every minute. */
+export function useToday(): string {
+  const [today, setToday] = useState(() => todayCet())
   useEffect(() => {
-    setToday(todayIn(tz))
-    const id = setInterval(() => setToday(todayIn(tz)), 60_000)
+    const id = setInterval(() => setToday(todayCet()), 60_000)
     return () => clearInterval(id)
-  }, [tz])
+  }, [])
   return today
 }

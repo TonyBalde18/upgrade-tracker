@@ -19,13 +19,15 @@ import { createUpgrade } from '@/store/upgradeActions'
 import type { EnvKey, Phase, UpgradeWindow } from '@/lib/model/types'
 import { ENV_KEYS, PHASES } from '@/lib/model/types'
 import { FAMILY_SUGGESTIONS } from '@/lib/model/defaults'
-import { addDaysIso, formatDay, todayIn } from '@/lib/dates'
+import { addDaysIso, formatDay, todayCet } from '@/lib/dates'
 import {
   envLabel,
   activeUpgradeFor,
   cycleForDate,
   defaultWindows,
   makeWindow,
+  templateById,
+  templateForCustomer,
   windowWarnings,
 } from '@/lib/upgrade/logic'
 import { generateTasks, firstStatusOf } from '@/lib/template/schedule'
@@ -34,7 +36,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Input'
 import { Switch } from '@/components/ui/Switch'
-import { TimeZoneSelect } from '@/components/ui/TimeZoneSelect'
+import { Select } from '@/components/ui/Select'
 import { CustomerChip } from '@/components/ui/misc'
 import { cn } from '@/components/ui/cn'
 
@@ -50,8 +52,8 @@ function Body() {
   const navigate = useNavigate()
   const doc = useTracker((s) => s.doc)
   const addCustomers = useTracker((s) => s.addCustomers)
-  const { settings, template, customers } = doc
-  const today = todayIn(settings.displayTimeZone)
+  const { settings, customers } = doc
+  const today = todayCet()
 
   const [step, setStep] = useState(preselected && !activeUpgradeFor(preselected, doc) ? 1 : 0)
   const [dir, setDir] = useState(1)
@@ -71,7 +73,12 @@ function Body() {
   const [savedUat, setSavedUat] = useState<UpgradeWindow | null>(null)
   const [cycle, setCycle] = useState(() => cycleForDate(windows.prod.start.slice(0, 10)))
   const [cycleTouched, setCycleTouched] = useState(false)
-  const [caseUrl, setCaseUrl] = useState('')
+  // null = the template linked to the chosen customer
+  const [pickedTemplate, setPickedTemplate] = useState<string | null>(null)
+  const pickCustomer = (id: string) => {
+    setCustomerId(id)
+    setPickedTemplate(null)
+  }
 
   const go = (n: number) => {
     setDir(n > step ? 1 : -1)
@@ -83,6 +90,9 @@ function Body() {
     .filter((c) => !query || `${c.name} ${c.shortName}`.toLowerCase().includes(query.toLowerCase()))
   const customer = customers.find((c) => c.id === customerId)
   const blocking = customerId ? activeUpgradeFor(customerId, doc) : undefined
+  const template = pickedTemplate
+    ? templateById(doc.templates, pickedTemplate)
+    : templateForCustomer(doc, customer)
 
   const setWin = (env: EnvKey, patch: Partial<UpgradeWindow>) => {
     if (env === 'prod' && patch.start && !cycleTouched)
@@ -106,7 +116,6 @@ function Body() {
           makeWindow(
             addDaysIso(w.dev.start.slice(0, 10), 7),
             w.dev.start.slice(11, 16),
-            w.dev.timeZone,
             w.dev.durationHours,
             planned,
           ),
@@ -122,6 +131,7 @@ function Body() {
         family: family || '{family}',
         settings,
         testName: envLabel('uat', customer),
+        customerName: customer?.name,
       }),
     [template, windows, family, settings, customer],
   )
@@ -140,7 +150,14 @@ function Body() {
 
   const create = () => {
     if (!customerId || blocking) return
-    const id = createUpgrade({ customerId, family, fromFamily, cycle, snCaseUrl: caseUrl, windows })
+    const id = createUpgrade({
+      customerId,
+      family,
+      fromFamily,
+      cycle,
+      windows,
+      templateId: template.id,
+    })
     setOpen(false)
     navigate(`/upgrades/${id}`)
     toast.success('Upgrade created', {
@@ -155,7 +172,7 @@ function Body() {
     const c = useTracker
       .getState()
       .doc.customers.find((x) => x.name.toLowerCase() === name.toLowerCase())
-    if (c) setCustomerId(c.id)
+    if (c) pickCustomer(c.id)
     setNewName('')
   }
 
@@ -240,10 +257,10 @@ function Body() {
                         role="option"
                         aria-selected={selected}
                         aria-disabled={!!active}
-                        onClick={() => !active && setCustomerId(c.id)}
+                        onClick={() => !active && pickCustomer(c.id)}
                         onDoubleClick={() => {
                           if (!active) {
-                            setCustomerId(c.id)
+                            pickCustomer(c.id)
                             setFromFamily(lastFamilyOf(c.id) ?? fromFamily)
                             go(1)
                           }
@@ -332,12 +349,22 @@ function Body() {
                     }}
                   />
                 </Field>
-                <Field label="ServiceNow case link (optional)" htmlFor="nu-case">
-                  <Input
-                    id="nu-case"
-                    value={caseUrl}
-                    onChange={(e) => setCaseUrl(e.target.value)}
-                    placeholder="https://…"
+                <Field
+                  label="Template"
+                  hint={
+                    customer?.templateId
+                      ? 'Preselected: the template linked to this customer.'
+                      : 'Link a template to a customer on the Customers page.'
+                  }
+                >
+                  <Select
+                    ariaLabel="Template"
+                    value={template.id}
+                    onChange={setPickedTemplate}
+                    options={doc.templates.map((t) => ({
+                      value: t.id,
+                      label: `${t.name} (${t.steps.length} steps)`,
+                    }))}
                   />
                 </Field>
                 <datalist id="nu-families">
@@ -395,13 +422,7 @@ function Body() {
                             }
                             className={cn(fieldCls, 'w-[6rem]')}
                           />
-                          <div className="w-56">
-                            <TimeZoneSelect
-                              value={w.timeZone}
-                              onChange={(tz) => setWin(env, { timeZone: tz })}
-                              ariaLabel={`${envLabel(env, customer)} time zone`}
-                            />
-                          </div>
+                          <span className="text-xs text-subtle">CET</span>
                           <label className="flex items-center gap-1 text-xs text-muted">
                             <input
                               type="number"
@@ -549,7 +570,7 @@ export function NewUpgradeDialog() {
       open={open}
       onOpenChange={(o) => setOpen(o)}
       title="New upgrade"
-      description="Plan a family-release upgrade from the standard template."
+      description="Plan a family-release upgrade from a template."
       className="w-[min(94vw,760px)]"
     >
       {open && <Body />}

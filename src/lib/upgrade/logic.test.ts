@@ -22,7 +22,7 @@ import {
 const settings = defaultSettings()
 const template = defaultTemplate()
 const now = new Date('2026-11-04T10:00:00Z')
-const w = (d: string) => makeWindow(d, '00:15', 'Europe/Zurich', 3, 'ws-planned', now)
+const w = (d: string) => makeWindow(d, '00:15', 3, 'ws-planned', now)
 const windows = { dev: w('2026-11-24'), uat: w('2026-12-01'), prod: w('2026-12-15') }
 const make = () =>
   buildUpgrade(
@@ -31,7 +31,6 @@ const make = () =>
       family: 'Australia',
       fromFamily: 'Zurich',
       cycle: '2026-H2',
-      snCaseUrl: '',
       windows,
     },
     template,
@@ -58,7 +57,6 @@ describe('windows', () => {
     expect(d.dev.start).toBe('2026-12-01T00:15')
     expect(d.uat?.start).toBe('2026-12-08T00:15')
     expect(d.prod.start).toBe('2026-12-22T00:15')
-    expect(d.dev.timeZone).toBe('Europe/Zurich')
   })
 
   it('warns when windows are out of order', () => {

@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { useUi } from '@/store/ui'
 import { useTracker } from '@/store/tracker'
 import { buildIcs, downloadIcs, ICS_SCOPE_LABEL, slug, type IcsScope } from '@/lib/ics'
-import { todayIn } from '@/lib/dates'
+import { todayCet } from '@/lib/dates'
 import { isActiveUpgrade } from '@/lib/upgrade/logic'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
@@ -32,7 +32,7 @@ function Body() {
   const close = useUi((s) => s.setIcsTarget)
   const doc = useTracker((s) => s.doc)
   const [scope, setScope] = useState<IcsScope>('milestones')
-  const today = todayIn(doc.settings.displayTimeZone)
+  const today = todayCet()
 
   const upgrade =
     target?.kind === 'upgrade' ? doc.upgrades.find((u) => u.id === target.id) : undefined
@@ -52,12 +52,12 @@ function Body() {
         upgrades,
         customers: doc.customers,
         settings: doc.settings,
-        template: doc.template,
+        templates: doc.templates,
         scope,
         appUrl: appUrl(),
         from: target?.kind === 'upcoming' ? today : undefined,
       }),
-    [upgrades, doc.customers, doc.settings, doc.template, scope, target, today],
+    [upgrades, doc.customers, doc.settings, doc.templates, scope, target, today],
   )
 
   const download = () => {

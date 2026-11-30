@@ -62,17 +62,13 @@ describe('excel model', () => {
     expect(plan.title).toContain('Zurich to Australia')
   })
 
-  it('writes window times in their own zone', () => {
-    expect(
-      windowText({
-        start: '2026-11-23T00:15',
-        timeZone: 'Europe/Zurich',
-        durationHours: 3,
-        status: 'x',
-        updatedAt: '',
-        goNoGo: { decision: 'pending', date: null, by: '' },
-      }),
-    ).toBe('Mon 23 Nov 2026, 00:15-03:15 CET (Europe/Zurich)')
+  it('writes window times in CET', () => {
+    expect(windowText({ start: '2026-11-23T00:15', durationHours: 3 })).toBe(
+      'Mon 23 Nov 2026, 00:15-03:15 CET',
+    )
+    expect(windowText({ start: '2026-11-23T23:00', durationHours: 2 })).toBe(
+      'Mon 23 Nov 2026, 23:00-01:00 CET',
+    )
   })
 
   it('makes valid, unique sheet and file names', () => {
@@ -115,9 +111,12 @@ describe('excel workbook', () => {
     const ws = back.getWorksheet(plan.sheetName)!
     // row 1 holds only the logo, the title is on row 2
     expect(String(ws.getCell(2, 1).value)).toContain('Acme Corp')
-    // one row per window, with its Go / No-Go
+    // one row per window; Go / No-Go only on the PROD row
     expect(JSON.stringify(ws.getCell(4, 1).value)).toContain('DEV window')
-    expect(String(ws.getCell(4, 5).value)).toMatch(/^Go \/ No-Go: /)
+    expect(ws.getCell(4, 4).value).toBeNull()
+    const prodWin = 4 + plan.windows.findIndex((w) => w.goNoGo)
+    expect(JSON.stringify(ws.getCell(prodWin, 1).value)).toContain('PROD window')
+    expect(String(ws.getCell(prodWin, 4).value)).toMatch(/^Go \/ No-Go: /)
     const header = 4 + plan.windows.length + 1 + 3
     expect(ws.getCell(header, 1).value).toBe('Step')
     expect(ws.getCell(header, 2).value).toBe('Assigned to')
@@ -128,7 +127,7 @@ describe('excel workbook', () => {
     // the PROD upgrade cell is labelled UP
     const prodRow = plan.rows.findIndex((r) => r.kind === 'task' && /upgrade prod/i.test(r.name))
     const cells = (plan.rows[prodRow] as { cells: { from: number } }).cells
-    expect(ws.getCell(header + 1 + prodRow, 8 + cells.from).value).toBe('UP')
+    expect(ws.getCell(header + 1 + prodRow, 6 + cells.from).value).toBe('UP')
     const overview = back.getWorksheet('Overview')!
     expect(overview.getCell(3, 1).value).toBe('Customer')
     expect(overview.getCell(4, 1).value).toBeTruthy()

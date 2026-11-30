@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { useTracker } from '@/store/tracker'
 import { useCustomerFilter } from '@/store/ui'
-import { addDaysIso, diffDaysIso, formatDay, todayIn } from '@/lib/dates'
-import { allWindows, isActiveUpgrade } from '@/lib/upgrade/logic'
+import { addDaysIso, diffDaysIso, formatDay, todayCet } from '@/lib/dates'
+import { allWindows, byStartDate, isActiveUpgrade, patchFor } from '@/lib/upgrade/logic'
 import { progressOf, statusCategory } from '@/lib/template/schedule'
 import { releaseLogoOf } from '@/lib/releases'
 import { windowPosition } from '@/lib/timeline'
@@ -20,7 +20,7 @@ const ENV_COLOR: Record<string, string> = { dev: '#0EA5E9', uat: '#8B5CF6', prod
 export default function PrintOverviewPage() {
   const doc = useTracker((s) => s.doc)
   const { settings, customers } = doc
-  const today = todayIn(settings.displayTimeZone)
+  const today = todayCet()
   const ids = useMemo(() => customers.map((c) => c.id), [customers])
   const picked = useCustomerFilter(ids)
 
@@ -28,7 +28,7 @@ export default function PrintOverviewPage() {
     () =>
       doc.upgrades
         .filter((u) => isActiveUpgrade(u, settings) && (!picked || picked.has(u.customerId)))
-        .sort((a, b) => a.windows.prod.start.localeCompare(b.windows.prod.start)),
+        .sort(byStartDate),
     [doc.upgrades, settings, picked],
   )
   const single = picked && picked.size === 1 ? customers.find((c) => picked.has(c.id)) : undefined
@@ -129,7 +129,13 @@ export default function PrintOverviewPage() {
                               className="h-5 w-5 rounded"
                             />
                           )}
-                          {u.fromFamily} →
+                          {u.fromFamily}
+                          {patchFor(u, c, settings) && (
+                            <span className="rounded bg-[#EDEDED] px-1 text-[9px]">
+                              {patchFor(u, c, settings)}
+                            </span>
+                          )}{' '}
+                          →
                           {releaseLogoOf(settings, u.family) && (
                             <img
                               src={releaseLogoOf(settings, u.family)}
@@ -165,6 +171,9 @@ export default function PrintOverviewPage() {
                             <span>
                               {formatDay(nw.window.start.slice(0, 10), 'EEE d MMM yyyy')}{' '}
                               {nw.window.start.slice(11)}
+                              {nw.window.chg && (
+                                <span className="text-[#595959]"> · {nw.window.chg}</span>
+                              )}
                             </span>
                           </div>
                         ))}
@@ -175,7 +184,7 @@ export default function PrintOverviewPage() {
                           </div>
                         )}
                       </td>
-                      <td className="px-2 py-2">{goNoGoText(u.windows.prod.goNoGo)}</td>
+                      <td className="px-2 py-2">{goNoGoText(u.goNoGo)}</td>
                       <td className="px-2 py-2">
                         <div className="flex items-center gap-1.5">
                           <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#EDEDED]">
@@ -218,7 +227,7 @@ export default function PrintOverviewPage() {
                           />
                         )}
                         {allWindows(u, c).map((nw) => {
-                          const x = pct(windowPosition(nw.window, settings.displayTimeZone).date)
+                          const x = pct(windowPosition(nw.window).date)
                           if (x < 0 || x > 100) return null
                           return (
                             <div

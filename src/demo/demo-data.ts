@@ -3,9 +3,16 @@
  * never be added to the code: they only live in the private tracker.json.
  * Dates are relative to "today" so the demo always looks current.
  */
-import { addDaysIso, todayIn } from '@/lib/dates'
+import { addDaysIso, todayCet } from '@/lib/dates'
 import { DEFAULT_ENV_NAMES, emptyDoc, newGoNoGo } from '@/lib/model/defaults'
-import type { Customer, Task, TrackerDoc, Upgrade, UpgradeWindow } from '@/lib/model/types'
+import {
+  DEFAULT_TEMPLATE_ID,
+  type Customer,
+  type Task,
+  type TrackerDoc,
+  type Upgrade,
+  type UpgradeWindow,
+} from '@/lib/model/types'
 import { generateTasks, statusCategory } from '@/lib/template/schedule'
 
 interface DemoCustomer {
@@ -74,7 +81,6 @@ interface DemoUpgrade {
   uat: number | null
   prod: number
   time: string
-  tz: string
   status: string
   blockedStep?: string
 }
@@ -86,7 +92,6 @@ const UPGRADES: DemoUpgrade[] = [
     uat: -10,
     prod: 4,
     time: '00:15',
-    tz: 'Europe/Zurich',
     status: 'ss-in-progress',
     blockedStep: 'step-15',
   },
@@ -96,7 +101,6 @@ const UPGRADES: DemoUpgrade[] = [
     uat: null,
     prod: 20,
     time: '00:15',
-    tz: 'Europe/Zurich',
     status: 'ss-confirmed',
   },
   {
@@ -105,7 +109,6 @@ const UPGRADES: DemoUpgrade[] = [
     uat: 19,
     prod: 33,
     time: '22:00',
-    tz: 'Europe/London',
     status: 'ss-requested',
   },
   {
@@ -114,7 +117,6 @@ const UPGRADES: DemoUpgrade[] = [
     uat: -35,
     prod: -21,
     time: '00:15',
-    tz: 'Europe/Zurich',
     status: 'ss-done',
   },
   {
@@ -123,14 +125,13 @@ const UPGRADES: DemoUpgrade[] = [
     uat: 11,
     prod: 20,
     time: '01:00',
-    tz: 'Europe/Zurich',
     status: 'ss-confirmed',
   },
 ]
 
 export function buildDemoDoc(now: Date = new Date()): TrackerDoc {
   const doc = emptyDoc(now)
-  const today = todayIn(doc.settings.displayTimeZone, now)
+  const today = todayCet(now)
   const stamp = now.toISOString()
   const ids = new Map<string, string>()
 
@@ -155,38 +156,31 @@ export function buildDemoDoc(now: Date = new Date()): TrackerDoc {
       currentPatch: '',
       releaseCheckedAt: null,
       documents: [],
+      contacts: [],
+      templateId: '',
       notes: 'Fictional demo customer.',
       active: c.key !== 'fabrikam',
     }
   })
 
-  const windowAt = (offset: number, time: string, tz: string): UpgradeWindow => {
+  const windowAt = (offset: number, time: string): UpgradeWindow => {
     const date = addDaysIso(today, offset)
     const status = offset < 0 ? 'ws-done' : offset < 8 ? 'ws-confirmed' : 'ws-planned'
-    return {
-      start: `${date}T${time}`,
-      timeZone: tz,
-      durationHours: 3,
-      status,
-      updatedAt: stamp,
-      goNoGo:
-        offset < 0
-          ? { decision: 'go', date: addDaysIso(today, offset - 3), by: 'SDM' }
-          : newGoNoGo(),
-    }
+    return { start: `${date}T${time}`, durationHours: 3, status, chg: '', updatedAt: stamp }
   }
 
   doc.upgrades = UPGRADES.map((u, i): Upgrade => {
     const windows = {
-      dev: windowAt(u.dev, u.time, u.tz),
-      uat: u.uat == null ? null : windowAt(u.uat, u.time, u.tz),
-      prod: windowAt(u.prod, u.time, u.tz),
+      dev: windowAt(u.dev, u.time),
+      uat: u.uat == null ? null : windowAt(u.uat, u.time),
+      prod: windowAt(u.prod, u.time),
     }
     const tasks: Task[] = generateTasks({
-      template: doc.template,
+      template: doc.templates[0]!,
       windows,
       family: 'Australia',
       settings: doc.settings,
+      customerName: CUSTOMERS.find((c) => c.key === u.customer)?.name,
       now,
     }).map((t) => {
       if (statusCategory(doc.settings.taskStatuses, t.status) === 'na' || !t.start || !t.end)
@@ -204,8 +198,12 @@ export function buildDemoDoc(now: Date = new Date()): TrackerDoc {
       fromFamily: 'Zurich',
       cycle: '2026-H2',
       scheduleStatus: u.status,
-      snCaseUrl: '',
+      templateId: DEFAULT_TEMPLATE_ID,
       notes: '',
+      goNoGo:
+        u.prod < 0
+          ? { decision: 'go', date: addDaysIso(today, u.prod - 3), by: 'SDM' }
+          : newGoNoGo(),
       windows,
       extraWindows: [],
       documents: [],

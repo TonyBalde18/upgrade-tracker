@@ -38,19 +38,22 @@ describe('store', () => {
     expect(doc.upgrades.flatMap((u) => u.tasks).some((t) => t.status === 'ts-blocked')).toBe(false)
   })
 
-  it('renames an assignee everywhere', () => {
+  it('renames a team member or group everywhere', () => {
     useTracker.getState().replaceDoc(buildDemoDoc())
-    useTracker.getState().renamePerson('assignees', 'MS team', 'Managed Services')
+    useTracker.getState().renamePerson('MS team', 'Managed Services')
     const doc = useTracker.getState().doc
-    expect(doc.settings.assignees).toContain('Managed Services')
-    expect(doc.template.steps.some((s) => s.defaultAssignee === 'MS team')).toBe(false)
-    expect(doc.upgrades.flatMap((u) => u.tasks).some((t) => t.assignee === 'MS team')).toBe(false)
+    expect(doc.settings.people).toContain('Managed Services')
+    const steps = doc.templates[0]!.steps
+    expect(steps.some((s) => s.defaultAssignedTo === 'MS team')).toBe(false)
+    expect(steps.some((s) => s.defaultAssignedTo === 'Managed Services')).toBe(true)
+    const tasks = doc.upgrades.flatMap((u) => u.tasks)
+    expect(tasks.some((t) => t.assignedTo === 'MS team')).toBe(false)
   })
 
   it('keeps unchanged parts of the document by reference (cheap re-renders)', () => {
     useTracker.getState().replaceDoc(buildDemoDoc())
     const before = useTracker.getState().doc
-    useTracker.getState().updateSettings({ displayTimeZone: 'Europe/London' })
+    useTracker.getState().updateSettings({ defaultWindowDurationHours: 4 })
     const after = useTracker.getState().doc
     expect(after).not.toBe(before)
     expect(after.upgrades).toBe(before.upgrades)

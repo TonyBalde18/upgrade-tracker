@@ -2,24 +2,25 @@ import { ReleasePath } from '@/components/ui/Release'
 import { memo, type CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useDraggable } from '@dnd-kit/core'
-import type { Customer, EnvKey, Settings, Upgrade } from '@/lib/model/types'
-import { addDaysIso, diffDaysIso, formatDay, zoneAbbr, zonedToInstant } from '@/lib/dates'
+import type { Customer, EnvKey, GoNoGo, Settings, Upgrade } from '@/lib/model/types'
+import { addDaysIso, diffDaysIso, formatDay } from '@/lib/dates'
 import { phaseSpans, windowPosition, windowState, windowTimeRange } from '@/lib/timeline'
-import { allWindows } from '@/lib/upgrade/logic'
+import { allWindows, goNoGoCall, patchFor } from '@/lib/upgrade/logic'
 import { progressOf, statusCategory } from '@/lib/template/schedule'
 import { phaseTone } from '@/theme/brand'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { CustomerAvatar } from '@/components/ui/misc'
 import { cn } from '@/components/ui/cn'
+import { Flag } from 'lucide-react'
 
 export const LABEL_W = 320
 /** Narrow screens: logo and name only */
 export const LABEL_W_COMPACT = 150
 export const labelWidthFor = (viewW: number) =>
   viewW > 0 && viewW < 640 ? LABEL_W_COMPACT : LABEL_W
-export const ROW_H = 56
-export const ROW_H_COMPACT = 40
+/** Rows are compact: two short lines per upgrade. */
+export const ROW_H = 44
 
 const ENV_TONE: Record<EnvKey, string> = {
   dev: phaseTone.DEV,
@@ -79,13 +80,7 @@ function WindowMarker({
     transform: days ? `translateX(${days * px}px)` : undefined,
   }
 
-  let instant: Date | null
-  try {
-    instant = zonedToInstant(w.start, w.timeZone)
-  } catch {
-    instant = null
-  }
-  const pos = windowPosition(w, settings.displayTimeZone)
+  const go: GoNoGo | null = wkey === 'prod' ? upgrade.goNoGo : null
 
   const marker = (
     <button
@@ -137,21 +132,17 @@ function WindowMarker({
             {label} window · {status?.label ?? 'Unknown'}
           </b>
           <span>
-            {formatDay(w.start.slice(0, 10))} · {windowTimeRange(w)}{' '}
-            {instant ? zoneAbbr(w.timeZone, instant) : ''} ({w.timeZone})
+            {formatDay(w.start.slice(0, 10))} · {windowTimeRange(w)} CET
           </span>
-          <span className="text-muted">
-            Your time: {formatDay(pos.date)} {pos.local.slice(11)}{' '}
-            {instant ? zoneAbbr(settings.displayTimeZone, instant) : ''}
-          </span>
+          {w.chg && <span className="font-mono">{w.chg}</span>}
           {clash && (
             <span className="text-danger">Another customer has a window the same night.</span>
           )}
-          {w.goNoGo.decision !== 'pending' && (
-            <span className={w.goNoGo.decision === 'go' ? 'text-success' : 'text-danger'}>
-              {w.goNoGo.decision === 'go' ? 'Go' : 'No-Go'}
-              {w.goNoGo.date ? ` on ${formatDay(w.goNoGo.date)}` : ''}
-              {w.goNoGo.by ? ` by ${w.goNoGo.by}` : ''}
+          {go && go.decision !== 'pending' && (
+            <span className={go.decision === 'go' ? 'text-success' : 'text-danger'}>
+              {go.decision === 'go' ? 'Go' : 'No-Go'}
+              {go.date ? ` on ${formatDay(go.date)}` : ''}
+              {go.by ? ` by ${go.by}` : ''}
             </span>
           )}
           <span className="text-subtle">
@@ -194,7 +185,6 @@ export const TimelineRow = memo(function TimelineRow({
   rowH?: number
 }) {
   const compact = labelW < LABEL_W
-  const dense = rowH < ROW_H
   const mid = Math.round(rowH / 2)
   const pending = statusCategory(settings.scheduleStatuses, upgrade.scheduleStatus) === 'planned'
   const navigate = useNavigate()
@@ -230,10 +220,10 @@ export const TimelineRow = memo(function TimelineRow({
           shortName={customer?.shortName}
           color={customer?.color ?? '#999'}
           logo={customer?.logo}
-          size={compact || dense ? 24 : 36}
+          size={compact ? 24 : 28}
           className={cn(!firstOfGroup && 'opacity-60')}
         />
-        <div className={cn('flex min-w-0 flex-1 flex-col', dense ? 'gap-0' : 'gap-1')}>
+        <div className="flex min-w-0 flex-1 flex-col gap-0">
           <div className="flex items-center justify-between gap-2">
             <span className={cn('truncate text-sm', firstOfGroup ? 'font-semibold' : 'text-muted')}>
               {customer?.name ?? 'Unknown'}
@@ -254,12 +244,17 @@ export const TimelineRow = memo(function TimelineRow({
           </div>
           <div
             className={cn(
-              'flex items-center justify-between gap-2',
-              (compact || dense) && 'hidden',
+              'flex items-center justify-between gap-2 text-[0.7rem] leading-tight',
+              compact && 'hidden',
             )}
           >
-            <span className="flex min-w-0 items-center gap-1 truncate text-xs text-muted">
-              <ReleasePath from={upgrade.fromFamily} to={upgrade.family} size={14} />
+            <span className="flex min-w-0 items-center gap-1 truncate text-muted">
+              <ReleasePath
+                from={upgrade.fromFamily}
+                to={upgrade.family}
+                fromPatch={patchFor(upgrade, customer, settings)}
+                size={12}
+              />
             </span>
             <StatusBadge status={status} size="sm" />
           </div>
@@ -315,8 +310,40 @@ export const TimelineRow = memo(function TimelineRow({
             </Tooltip>
           )
         })}
+        {(() => {
+          const call = goNoGoCall(upgrade)
+          if (!call) return null
+          const d = upgrade.goNoGo.decision
+          const color =
+            d === 'go'
+              ? 'var(--ut-success)'
+              : d === 'nogo'
+                ? 'var(--ut-danger)'
+                : 'var(--tone-amber-solid)'
+          return (
+            <Tooltip
+              content={
+                <span>
+                  <b>Go / No-Go call</b> · {formatDay(call)}
+                  <br />
+                  {d === 'go' ? 'Go' : d === 'nogo' ? 'No-Go' : 'No decision yet'}
+                  {upgrade.goNoGo.by ? ` (${upgrade.goNoGo.by})` : ''}
+                </span>
+              }
+            >
+              <span
+                role="img"
+                aria-label={`Go / No-Go call ${formatDay(call)}`}
+                className="absolute z-[5] flex h-4 w-4 items-center justify-center"
+                style={{ top: mid - 16, left: xOf(call) + px / 2 - 4 }}
+              >
+                <Flag className="h-3.5 w-3.5" style={{ color, fill: color }} />
+              </span>
+            </Tooltip>
+          )
+        })()}
         {allWindows(upgrade, customer).map((nw) => {
-          const pos = windowPosition(nw.window, settings.displayTimeZone)
+          const pos = windowPosition(nw.window)
           return (
             <WindowMarker
               key={nw.key}
@@ -327,7 +354,7 @@ export const TimelineRow = memo(function TimelineRow({
               top={mid - 9}
               x={xOf(pos.date) + pos.fraction * px}
               px={px}
-              showLabel={px * 7 >= 56 && !dense}
+              showLabel={px * 7 >= 56}
               clash={clashKeys.has(`${upgrade.id}:${nw.key}`)}
               preview={preview}
             />

@@ -69,7 +69,8 @@ export interface TrackerState {
   moveStatus: (list: StatusListKey, id: string, direction: -1 | 1) => void
 
   /** Rename an owner/assignee everywhere it is used (list, template defaults, tasks). */
-  renamePerson: (kind: 'owners' | 'assignees' | 'people', from: string, to: string) => void
+  /** rename a team member or group in Settings, the templates and every step */
+  renamePerson: (from: string, to: string) => void
 
   /** Set or remove (undefined) the logo of a ServiceNow release. */
   setReleaseLogo: (family: string, logo: string | undefined) => void
@@ -194,26 +195,18 @@ export const useTracker = create<TrackerState>()(
         })
       },
 
-      renamePerson(kind, from, to) {
+      renamePerson(from, to) {
         const name = to.trim()
         if (!name || name === from) return
-        get().commit(
-          `Rename ${kind === 'owners' ? 'owner' : kind === 'people' ? 'person' : 'assignee'} "${from}" → "${name}"`,
-          (d) => {
-            d.settings[kind] = d.settings[kind].map((x) => (x === from ? name : x))
-            for (const s of d.template.steps) {
-              if (kind === 'owners' && s.defaultOwner === from) s.defaultOwner = name
-              if (kind === 'assignees' && s.defaultAssignee === from) s.defaultAssignee = name
-            }
-            for (const u of d.upgrades) {
-              for (const t of u.tasks) {
-                if (kind === 'owners' && t.owner === from) t.owner = name
-                if (kind === 'assignees' && t.assignee === from) t.assignee = name
-                if (kind === 'people' && t.assignedTo === from) t.assignedTo = name
-              }
-            }
-          },
-        )
+        get().commit(`Rename "${from}" → "${name}"`, (d) => {
+          d.settings.people = d.settings.people.map((x) => (x === from ? name : x))
+          for (const tpl of d.templates)
+            for (const s of tpl.steps) if (s.defaultAssignedTo === from) s.defaultAssignedTo = name
+          for (const u of d.upgrades) {
+            for (const t of u.tasks) if (t.assignedTo === from) t.assignedTo = name
+            if (u.goNoGo.by === from) u.goNoGo.by = name
+          }
+        })
       },
 
       setReleaseLogo(family, logo) {

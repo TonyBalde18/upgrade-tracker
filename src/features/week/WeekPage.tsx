@@ -8,7 +8,7 @@ import { Select } from '@/components/ui/Select'
 import { readString, writeString } from '@/lib/storage/local'
 import { Button } from '@/components/ui/Button'
 import { useTracker } from '@/store/tracker'
-import { addDaysIso, diffDaysIso, formatDay, todayIn } from '@/lib/dates'
+import { addDaysIso, diffDaysIso, formatDay, todayCet } from '@/lib/dates'
 import { agenda, blockedTasks, groupByDay, overdueTasks, type AgendaItem } from '@/lib/agenda'
 import { Segmented } from '@/components/ui/Segmented'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -85,7 +85,7 @@ export default function WeekPage() {
   const doc = useTracker((s) => s.doc)
   const { settings, customers } = doc
   const now = useNow(60_000)
-  const today = todayIn(settings.displayTimeZone, now)
+  const today = todayCet(now)
   const [span, setSpan] = useState<Span>('7')
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers])
   const customerIds = useMemo(() => customers.map((c) => c.id), [customers])

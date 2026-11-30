@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, Printer } from 'lucide-react'
 import { useTracker } from '@/store/tracker'
-import { formatDay, isoWeekOf, todayIn } from '@/lib/dates'
+import { formatDay, isoWeekOf, todayCet } from '@/lib/dates'
 import { CATEGORY_FILL, LEGEND, planModel, type PlanModel } from '@/lib/excel/model'
 import { fitLabel } from '@/lib/excel/render'
 import { Button } from '@/components/ui/Button'
@@ -117,7 +117,7 @@ export default function PrintPlanPage() {
   const { upgradeId } = useParams()
   const doc = useTracker((s) => s.doc)
   const upgrade = doc.upgrades.find((u) => u.id === upgradeId)
-  const today = todayIn(doc.settings.displayTimeZone)
+  const today = todayCet()
   const plan = useMemo(
     () => (upgrade ? planModel(doc, upgrade, today) : null),
     [doc, upgrade, today],
@@ -162,6 +162,7 @@ export default function PrintPlanPage() {
             <div key={w.env} className="rounded-md border border-[#D9D9D9] px-2.5 py-2">
               <dt className="font-bold text-[#E1292C]">{w.env} window</dt>
               <dd className="mt-0.5">{w.text}</dd>
+              {w.chg && <dd className="mt-0.5 font-mono">{w.chg}</dd>}
               {w.goNoGo && (
                 <dd
                   className={cn(
@@ -182,20 +183,18 @@ export default function PrintPlanPage() {
 
         <table className="w-full table-fixed border-collapse text-[10px] leading-snug">
           <colgroup>
-            <col className="w-[24%]" />
+            <col className="w-[27%]" />
+            <col className="w-[11%]" />
             <col className="w-[8%]" />
-            <col className="w-[6.5%]" />
-            <col className="w-[6.5%]" />
-            <col className="w-[7.5%]" />
-            <col className="w-[5%]" />
-            <col className="w-[5%]" />
+            <col className="w-[5.5%]" />
+            <col className="w-[5.5%]" />
             {cols.map((c) => (
               <col key={c.key} />
             ))}
           </colgroup>
           <thead>
             <tr className="bg-[#262626] text-white">
-              <th colSpan={7} className="px-1.5 py-1 text-left font-normal text-[#BFBFBF]">
+              <th colSpan={5} className="px-1.5 py-1 text-left font-normal text-[#BFBFBF]">
                 {weekly ? 'One column per week (W = ISO week)' : 'One column per day'}
               </th>
               {months.map((m) => (
@@ -209,13 +208,11 @@ export default function PrintPlanPage() {
               ))}
             </tr>
             <tr className="bg-[#262626] text-white">
-              {['Step', 'Assigned to', 'Owner', 'Assignee', 'Status', 'Start', 'End'].map(
-                (h, i) => (
-                  <th key={h} className={`px-1.5 py-1 font-semibold ${i === 0 ? 'text-left' : ''}`}>
-                    {h}
-                  </th>
-                ),
-              )}
+              {['Step', 'Assigned to', 'Status', 'Start', 'End'].map((h, i) => (
+                <th key={h} className={`px-1.5 py-1 font-semibold ${i === 0 ? 'text-left' : ''}`}>
+                  {h}
+                </th>
+              ))}
               {cols.map((c) => (
                 <th
                   key={c.key}
@@ -232,7 +229,7 @@ export default function PrintPlanPage() {
               row.kind === 'phase' ? (
                 <tr key={`p-${row.phase}`} className="bg-[#F2F2F2] break-after-avoid">
                   <td
-                    colSpan={7 + cols.length}
+                    colSpan={5 + cols.length}
                     className="px-1.5 py-1 font-bold text-[#E1292C] uppercase"
                   >
                     {row.label}
@@ -242,8 +239,6 @@ export default function PrintPlanPage() {
                 <tr key={`t-${ri}`} className="border-b border-[#E5E5E5] break-inside-avoid">
                   <td className="px-1.5 py-1">{row.name}</td>
                   <td className="px-1 text-center">{row.assignedTo}</td>
-                  <td className="px-1 text-center">{row.owner}</td>
-                  <td className="px-1 text-center">{row.assignee}</td>
                   <td
                     className="px-1 text-center font-semibold"
                     style={

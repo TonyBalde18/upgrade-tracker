@@ -1,19 +1,22 @@
 /**
  * Pure upgrade operations (no store, no UI) so they can be unit tested.
  */
-import { addDaysIso, weekdayOf } from '@/lib/dates'
+import { addDaysIso, diffDaysIso, weekdayOf } from '@/lib/dates'
 import { newId } from '@/lib/id'
 import { newGoNoGo } from '@/lib/model/defaults'
-import type {
-  Customer,
-  EnvKey,
-  ExtraWindow,
-  Settings,
-  Task,
-  Template,
-  TrackerDoc,
-  Upgrade,
-  UpgradeWindow,
+import {
+  DEFAULT_TEMPLATE_ID,
+  type Customer,
+  type EnvKey,
+  type ExtraWindow,
+  type NamedTemplate,
+  type Settings,
+  type Task,
+  type Template,
+  type TemplateStep,
+  type TrackerDoc,
+  type Upgrade,
+  type UpgradeWindow,
 } from '@/lib/model/types'
 import {
   fillFamily,
@@ -127,18 +130,16 @@ export function cycleForDate(iso: string): string {
 export function makeWindow(
   date: string,
   time: string,
-  timeZone: string,
   durationHours: number,
   status: string,
   now: Date = new Date(),
 ): UpgradeWindow {
   return {
     start: `${date}T${time}`,
-    timeZone,
     durationHours,
     status,
+    chg: '',
     updatedAt: now.toISOString(),
-    goNoGo: newGoNoGo(),
   }
 }
 
@@ -151,23 +152,13 @@ export function nextTuesday(iso: string): string {
 /** Sensible defaults for a new upgrade: DEV on a Tuesday ~3 weeks out, UAT +7, PROD +21. */
 export function defaultWindows(
   today: string,
-  settings: Pick<
-    Settings,
-    'defaultWindowTimeZone' | 'defaultWindowDurationHours' | 'windowStatuses'
-  >,
+  settings: Pick<Settings, 'defaultWindowDurationHours' | 'windowStatuses'>,
   now: Date = new Date(),
 ): Windows {
   const dev = nextTuesday(addDaysIso(today, 21))
   const planned = firstStatusOf(settings.windowStatuses, 'planned')?.id ?? 'ws-planned'
   const mk = (d: string) =>
-    makeWindow(
-      d,
-      '00:15',
-      settings.defaultWindowTimeZone,
-      settings.defaultWindowDurationHours,
-      planned,
-      now,
-    )
+    makeWindow(d, '00:15', settings.defaultWindowDurationHours, planned, now)
   return { dev: mk(dev), uat: mk(addDaysIso(dev, 7)), prod: mk(addDaysIso(dev, 21)) }
 }
 
@@ -308,8 +299,8 @@ export function setUatWindow(
 }
 
 /**
- * Re-apply the current template to an upgrade. Keeps status, notes, link, owner,
- * assignee and manual dates of existing steps; adds new steps; steps removed from the
+ * Re-apply a template to an upgrade. Keeps status, notes, link, Assigned to
+ * and manual dates of existing steps; adds new steps; steps removed from the
  * template become custom tasks (nothing is deleted). Custom tasks are kept in place.
  */
 export function applyTemplate(
@@ -318,6 +309,7 @@ export function applyTemplate(
   settings: Pick<Settings, 'taskStatuses'>,
   now: Date = new Date(),
   testName = 'UAT',
+  customerName = 'Customer',
 ): { tasks: Task[]; added: number; detached: number } {
   const stamp = now.toISOString()
   const byStep = new Map(u.tasks.filter((t) => t.templateStepId).map((t) => [t.templateStepId!, t]))
@@ -329,6 +321,7 @@ export function applyTemplate(
     settings,
     now,
     testName,
+    customerName,
   })
   let added = 0
   const fromTemplate = template.steps.map((step, i) => {
@@ -392,10 +385,13 @@ export interface NewUpgradeInput {
   family: string
   fromFamily: string
   cycle: string
-  snCaseUrl: string
   windows: Windows
+  /** template the plan is made from (default template when missing) */
+  templateId?: string
   /** the customer's name for the test environment, used in step names */
   testName?: string
+  /** replaces "{customer}" in Assigned to */
+  customerName?: string
 }
 
 export function buildUpgrade(
@@ -412,8 +408,9 @@ export function buildUpgrade(
     fromFamily: input.fromFamily.trim(),
     cycle: input.cycle.trim(),
     scheduleStatus: firstStatusOf(settings.scheduleStatuses, 'planned')?.id ?? 'ss-requested',
-    snCaseUrl: input.snCaseUrl.trim(),
+    templateId: input.templateId || DEFAULT_TEMPLATE_ID,
     notes: '',
+    goNoGo: newGoNoGo(),
     windows: input.windows,
     extraWindows: [],
     documents: [],
@@ -424,6 +421,7 @@ export function buildUpgrade(
       family: input.family.trim(),
       settings,
       testName: input.testName,
+      customerName: input.customerName,
       now,
     }),
     canvas: {},
@@ -436,7 +434,13 @@ export function buildUpgrade(
 /** Copy an upgrade for the next cycle: windows shifted, a fresh plan from the template. */
 export function duplicateForNextCycle(
   u: Upgrade,
-  opts: { family: string; cycle: string; shiftDays: number; testName?: string },
+  opts: {
+    family: string
+    cycle: string
+    shiftDays: number
+    testName?: string
+    customerName?: string
+  },
   template: Template,
   settings: Pick<Settings, 'taskStatuses' | 'scheduleStatuses' | 'windowStatuses'>,
   now: Date = new Date(),
@@ -445,7 +449,7 @@ export function duplicateForNextCycle(
   const shift = (w: UpgradeWindow) => ({
     ...shiftWindow(w, opts.shiftDays, now),
     status: planned,
-    goNoGo: newGoNoGo(),
+    chg: '',
   })
   const windows: Windows = {
     dev: shift(u.windows.dev),
@@ -458,9 +462,10 @@ export function duplicateForNextCycle(
       family: opts.family,
       fromFamily: u.family,
       cycle: opts.cycle,
-      snCaseUrl: '',
       windows,
+      templateId: u.templateId,
       testName: opts.testName,
+      customerName: opts.customerName,
     },
     template,
     settings,
@@ -478,3 +483,150 @@ export function duplicateForNextCycle(
 
 /** Days between window dates, keeping the weekday: 26 weeks by default (next half-year). */
 export const NEXT_CYCLE_SHIFT_DAYS = 182
+
+// --- templates -----------------------------------------------------------------
+
+/** A template by id; the default template when the id is unknown or empty. */
+export function templateById(
+  templates: NamedTemplate[],
+  id: string | null | undefined,
+): NamedTemplate {
+  return (
+    templates.find((t) => t.id === id) ??
+    templates.find((t) => t.id === DEFAULT_TEMPLATE_ID) ??
+    templates[0]!
+  )
+}
+
+/** The template a customer's new upgrades start from. */
+export function templateForCustomer(
+  doc: Pick<TrackerDoc, 'templates'>,
+  customer: Pick<Customer, 'templateId'> | null | undefined,
+): NamedTemplate {
+  return templateById(doc.templates, customer?.templateId)
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Replace a whole word (case-sensitive) with a placeholder. */
+function placeholder(text: string, word: string, ph: string): string {
+  if (!word.trim()) return text
+  return text.replace(
+    new RegExp(`(^|[^A-Za-z0-9])${escapeRe(word.trim())}(?=$|[^A-Za-z0-9])`, 'g'),
+    `$1${ph}`,
+  )
+}
+
+/**
+ * Build template steps from an upgrade that was done before: the same steps, phases
+ * and Assigned to, with each date turned into days from its window. The release,
+ * the test environment name and the customer's name become {family}, {test} and
+ * {customer}, so the template works for the next upgrade.
+ */
+export function stepsFromUpgrade(
+  u: Pick<Upgrade, 'tasks' | 'windows' | 'family'>,
+  customer: Pick<Customer, 'name' | 'envNames'> | null | undefined,
+  source: Pick<Template, 'steps'> | null,
+  makeId: () => string,
+): TemplateStep[] {
+  const anchorOf = new Map((source?.steps ?? []).map((s) => [s.id, s.anchor]))
+  const testName = envLabel('uat', customer)
+  const phaseAnchor = (phase: string): EnvKey =>
+    phase === 'UAT' ? 'uat' : phase === 'Preparation' || phase === 'DEV' ? 'dev' : 'prod'
+  return [...u.tasks]
+    .sort((a, b) => a.order - b.order)
+    .map((t) => {
+      let anchor = (t.templateStepId && anchorOf.get(t.templateStepId)) || phaseAnchor(t.phase)
+      if (anchor === 'uat' && !u.windows.uat) anchor = 'dev'
+      const win = u.windows[anchor] ?? u.windows.dev
+      const winDate = win.start.slice(0, 10)
+      const offsetDays = t.start ? diffDaysIso(t.start, winDate) : 0
+      const durationDays =
+        t.kind === 'milestone' || !t.start ? 1 : diffDaysIso(t.end ?? t.start, t.start) + 1
+      let name = placeholder(t.name, u.family, '{family}')
+      name = placeholder(name, testName, '{test}')
+      const who = customer?.name
+        ? placeholder(t.assignedTo, customer.name, '{customer}')
+        : t.assignedTo
+      const sameTime = t.time && t.time.start === win.start.slice(11, 16) && offsetDays === 0
+      return {
+        id: makeId(),
+        name,
+        phase: t.phase,
+        defaultAssignedTo: who,
+        anchor,
+        offsetDays,
+        durationDays: Math.max(1, durationDays),
+        kind: t.kind,
+        avoidWeekend: offsetDays !== 0,
+        timeMode: t.time ? (sameTime ? 'window' : 'fixed') : 'none',
+        fixedTime: t.time && !sameTime ? t.time.start : null,
+      } satisfies TemplateStep
+    })
+}
+
+// --- ordering, archive, Assigned to -----------------------------------------------
+
+/** Start of an upgrade: its first dated step, otherwise the DEV window. */
+export function upgradeStart(u: Pick<Upgrade, 'tasks' | 'windows'>): string {
+  let first = u.windows.dev.start.slice(0, 10)
+  for (const t of u.tasks) if (t.start && t.start < first) first = t.start
+  return first
+}
+
+/** Upgrades ordered by start date, earliest first. */
+export function byStartDate<T extends Pick<Upgrade, 'tasks' | 'windows'>>(a: T, b: T): number {
+  return upgradeStart(a).localeCompare(upgradeStart(b))
+}
+
+/** Finished upgrades are archived this many days after their PROD window. */
+export const ARCHIVE_AFTER_DAYS = 90
+
+/** Done or cancelled, and PROD more than ARCHIVE_AFTER_DAYS ago: hidden by default. */
+export function isArchived(
+  u: Upgrade,
+  settings: Pick<Settings, 'scheduleStatuses'>,
+  today: string,
+): boolean {
+  if (isActiveUpgrade(u, settings)) return false
+  return diffDaysIso(today, u.windows.prod.start.slice(0, 10)) > ARCHIVE_AFTER_DAYS
+}
+
+/**
+ * Suggestions for "Assigned to": P4M, the customer, both, your team and groups from
+ * Settings, and the customer's contacts. Free text is always allowed.
+ */
+export function assignSuggestions(
+  settings: Pick<Settings, 'people'>,
+  customer?: Pick<Customer, 'name' | 'contacts'> | null,
+): string[] {
+  const name = customer?.name?.trim()
+  const out = [
+    'P4M',
+    ...(name ? [name, `P4M & ${name}`] : []),
+    ...settings.people,
+    ...(customer?.contacts ?? []).map((c) => c.name),
+  ]
+  return [...new Set(out.map((x) => x.trim()).filter(Boolean))]
+}
+
+/** Date of the "Go / No-Go call" step, if the plan has one. */
+export function goNoGoCall(u: Pick<Upgrade, 'tasks'>): string | null {
+  const t = u.tasks.find((x) => x.start && /go\s*(or|\/)\s*no[\s-]*go/i.test(x.name))
+  return t?.start ?? null
+}
+
+/**
+ * The patch the customer runs today ("P4"), shown next to the release the upgrade
+ * starts from. Only while the upgrade is open and the customer is still on that release.
+ */
+export function patchFor(
+  u: Upgrade,
+  customer: Pick<Customer, 'currentRelease' | 'currentPatch'> | null | undefined,
+  settings: Pick<Settings, 'scheduleStatuses'>,
+): string {
+  const patch = customer?.currentPatch?.trim()
+  if (!patch || !isActiveUpgrade(u, settings)) return ''
+  const current = customer?.currentRelease?.trim().toLowerCase()
+  return !current || current === u.fromFamily.trim().toLowerCase() ? patch : ''
+}

@@ -6,12 +6,12 @@ import type {
   Settings,
   StatusDef,
   StepKind,
-  Template,
+  NamedTemplate,
   TemplateStep,
   TimeMode,
   TrackerDoc,
 } from './types'
-import { SCHEMA_VERSION } from './types'
+import { DEFAULT_TEMPLATE_ID, SCHEMA_VERSION } from './types'
 
 /**
  * One flow: Proposed -> Pending approval -> Approved -> In progress -> Done.
@@ -80,6 +80,8 @@ export function customerDefaults(): Omit<Customer, 'id' | 'name' | 'shortName' |
     currentPatch: '',
     releaseCheckedAt: null,
     documents: [],
+    contacts: [],
+    templateId: '',
     notes: '',
     active: true,
   }
@@ -87,15 +89,11 @@ export function customerDefaults(): Omit<Customer, 'id' | 'name' | 'shortName' |
 
 export function defaultSettings(): Settings {
   return {
-    displayTimeZone: 'Europe/Lisbon',
-    defaultWindowTimeZone: 'Europe/Zurich',
     weekStartsMonday: true,
     reducedMotion: 'system',
     theme: 'dark',
     defaultWindowDurationHours: 3,
-    owners: ['P4M', 'Client', 'P4M & Client'],
-    assignees: ['SDM', 'MS team', 'Client'],
-    people: [],
+    people: ['P4M', 'SDM', 'MS team'],
     scheduleStatuses: DEFAULT_SCHEDULE_STATUSES.map((s) => ({ ...s })),
     windowStatuses: DEFAULT_WINDOW_STATUSES.map((s) => ({ ...s })),
     taskStatuses: DEFAULT_TASK_STATUSES.map((s) => ({ ...s })),
@@ -105,8 +103,8 @@ export function defaultSettings(): Settings {
 type Row = [
   name: string,
   phase: Phase,
-  owner: string,
-  assignee: string,
+  /** "{customer}" becomes the customer's name */
+  assignedTo: string,
   anchor: EnvKey,
   offset: number,
   kind: StepKind,
@@ -116,60 +114,31 @@ type Row = [
 
 /** The standard ServiceNow family-release upgrade plan. `{family}` is replaced by the target release. */
 const STANDARD_STEPS: Row[] = [
-  ['Run upgrade preview', 'Preparation', 'P4M', 'SDM', 'dev', -21, 'task'],
-  ['Review upgrade planning', 'Preparation', 'P4M', 'SDM', 'dev', -18, 'task'],
-  ['Prepare test scripts', 'Preparation', 'Client', 'Client', 'dev', -10, 'task'],
-  ['Freeze on DEV instance', 'Preparation', 'P4M & Client', 'SDM', 'dev', -3, 'task'],
-  [
-    'Move all finished update sets to Prod',
-    'Preparation',
-    'P4M & Client',
-    'MS team',
-    'dev',
-    -3,
-    'task',
-  ],
-  ['Export active update sets from DEV', 'Preparation', 'P4M', 'MS team', 'dev', -2, 'task'],
+  ['Run upgrade preview', 'Preparation', 'SDM', 'dev', -21, 'task'],
+  ['Review upgrade planning', 'Preparation', 'SDM', 'dev', -18, 'task'],
+  ['Prepare test scripts', 'Preparation', '{customer}', 'dev', -10, 'task'],
+  ['Freeze on DEV instance', 'Preparation', 'SDM', 'dev', -3, 'task'],
+  ['Move all finished update sets to Prod', 'Preparation', 'MS team', 'dev', -3, 'task'],
+  ['Export active update sets from DEV', 'Preparation', 'MS team', 'dev', -2, 'task'],
   [
     'Confirm exclusion data & data-preserve on instances',
     'Preparation',
-    'P4M',
     'MS team',
     'dev',
     -2,
     'task',
   ],
-  ['Schedule clone from Prod to DEV', 'DEV', 'P4M & Client', 'MS team', 'dev', -1, 'milestone'],
-  ['Upgrade DEV to {family} release', 'DEV', 'P4M', 'MS team', 'dev', 0, 'milestone', 1, 'window'],
-  [
-    'Smoke testing + review skipped records (P1 & P2)',
-    'DEV',
-    'P4M',
-    'MS team',
-    'dev',
-    1,
-    'task',
-    3,
-  ],
-  ['Schedule clone from Prod to {test}', 'UAT', 'P4M', 'MS team', 'uat', -1, 'milestone'],
-  [
-    'Upgrade {test} to {family} release',
-    'UAT',
-    'P4M',
-    'MS team',
-    'uat',
-    0,
-    'milestone',
-    1,
-    'window',
-  ],
-  ['Push fix update sets to {test}', 'UAT', 'P4M', 'MS team', 'uat', 1, 'task'],
-  ['User acceptance testing', 'UAT', 'Client', 'Client', 'uat', 1, 'task', 5],
-  ['Fix {test} testing issues', 'UAT', 'P4M', 'MS team', 'uat', 2, 'task', 5],
+  ['Schedule clone from Prod to DEV', 'DEV', 'MS team', 'dev', -1, 'milestone'],
+  ['Upgrade DEV to {family} release', 'DEV', 'MS team', 'dev', 0, 'milestone', 1, 'window'],
+  ['Smoke testing + review skipped records (P1 & P2)', 'DEV', 'MS team', 'dev', 1, 'task', 3],
+  ['Schedule clone from Prod to {test}', 'UAT', 'MS team', 'uat', -1, 'milestone'],
+  ['Upgrade {test} to {family} release', 'UAT', 'MS team', 'uat', 0, 'milestone', 1, 'window'],
+  ['Push fix update sets to {test}', 'UAT', 'MS team', 'uat', 1, 'task'],
+  ['User acceptance testing', 'UAT', '{customer}', 'uat', 1, 'task', 5],
+  ['Fix {test} testing issues', 'UAT', 'MS team', 'uat', 2, 'task', 5],
   [
     'Alignment call - confirm progress on testing and fixes',
     'Go-live',
-    'P4M & Client',
     'SDM',
     'prod',
     -7,
@@ -178,39 +147,28 @@ const STANDARD_STEPS: Row[] = [
   [
     'Prepare communication for end users (if applicable)',
     'Go-live',
-    'Client',
-    'Client',
+    '{customer}',
     'prod',
     -7,
     'task',
   ],
-  ['Go / No-Go call', 'Go-live', 'P4M & Client', 'SDM', 'prod', -3, 'milestone'],
-  ['Restore update sets on DEV instance', 'Go-live', 'P4M & Client', 'MS team', 'prod', -2, 'task'],
-  ['Client sends internal communication', 'Go-live', 'Client', 'Client', 'prod', -2, 'task'],
-  [
-    'Upgrade Prod to {family} release',
-    'PROD',
-    'P4M',
-    'MS team',
-    'prod',
-    0,
-    'milestone',
-    1,
-    'window',
-  ],
-  ['Push fix update sets to Prod', 'PROD', 'P4M', 'MS team', 'prod', 0, 'task'],
-  ['Upgrade hypercare', 'Hypercare', 'P4M', 'MS team', 'prod', 1, 'task', 10],
-  ['Documentation', 'Hypercare', 'P4M', 'MS team', 'prod', 3, 'task'],
+  ['Go / No-Go call', 'Go-live', 'SDM', 'prod', -3, 'milestone'],
+  ['Restore update sets on DEV instance', 'Go-live', 'MS team', 'prod', -2, 'task'],
+  ['Client sends internal communication', 'Go-live', '{customer}', 'prod', -2, 'task'],
+  ['Upgrade Prod to {family} release', 'PROD', 'MS team', 'prod', 0, 'milestone', 1, 'window'],
+  ['Push fix update sets to Prod', 'PROD', 'MS team', 'prod', 0, 'task'],
+  ['Upgrade hypercare', 'Hypercare', 'MS team', 'prod', 1, 'task', 10],
+  ['Documentation', 'Hypercare', 'MS team', 'prod', 3, 'task'],
 ]
 
-export function defaultTemplate(): Template {
+/** The standard template. Its id is always DEFAULT_TEMPLATE_ID. */
+export function defaultTemplate(): NamedTemplate {
   const steps: TemplateStep[] = STANDARD_STEPS.map(
-    ([name, phase, owner, assignee, anchor, offset, kind, duration = 1, timeMode = 'none'], i) => ({
+    ([name, phase, assignedTo, anchor, offset, kind, duration = 1, timeMode = 'none'], i) => ({
       id: `step-${String(i + 1).padStart(2, '0')}`,
       name,
       phase,
-      defaultOwner: owner,
-      defaultAssignee: assignee,
+      defaultAssignedTo: assignedTo,
       anchor,
       offsetDays: offset,
       durationDays: kind === 'milestone' ? 1 : duration,
@@ -220,7 +178,7 @@ export function defaultTemplate(): Template {
       fixedTime: null,
     }),
   )
-  return { steps }
+  return { id: DEFAULT_TEMPLATE_ID, name: 'Default', steps }
 }
 
 export function emptyDoc(now: Date = new Date()): TrackerDoc {
@@ -229,7 +187,7 @@ export function emptyDoc(now: Date = new Date()): TrackerDoc {
     updatedAt: now.toISOString(),
     settings: defaultSettings(),
     customers: [],
-    template: defaultTemplate(),
+    templates: [defaultTemplate()],
     upgrades: [],
   }
 }

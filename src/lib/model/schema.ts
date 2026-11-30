@@ -25,14 +25,10 @@ const logoDataUrl = z
   .max(200_000, 'logo is too large')
 
 const settings = z.object({
-  displayTimeZone: z.string(),
-  defaultWindowTimeZone: z.string(),
   weekStartsMonday: z.boolean(),
   reducedMotion: z.enum(['system', 'on', 'off']),
   theme: z.enum(['system', 'light', 'dark']),
   defaultWindowDurationHours: z.number().positive(),
-  owners: z.array(z.string()),
-  assignees: z.array(z.string()),
   people: z.array(z.string()),
   scheduleStatuses: z.array(statusDef).min(1),
   windowStatuses: z.array(statusDef).min(1),
@@ -55,6 +51,8 @@ const customer = z.object({
   currentPatch: z.string(),
   releaseCheckedAt: isoDate.nullable(),
   documents: z.array(docLink),
+  contacts: z.array(z.object({ id: z.string().min(1), name: z.string(), role: z.string() })),
+  templateId: z.string(),
   notes: z.string(),
   active: z.boolean(),
   logo: logoDataUrl.optional(),
@@ -66,12 +64,11 @@ void PHASES
 const env = z.enum(['dev', 'uat', 'prod'])
 const kind = z.enum(['task', 'milestone'])
 
-const step = z.object({
+export const templateStepSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
   phase,
-  defaultOwner: z.string(),
-  defaultAssignee: z.string(),
+  defaultAssignedTo: z.string(),
   anchor: env,
   offsetDays: z.number().int(),
   durationDays: z.number().int().min(1),
@@ -83,15 +80,16 @@ const step = z.object({
 
 const window = z.object({
   start: localDateTime,
-  timeZone: z.string(),
   durationHours: z.number().positive(),
   status: z.string(),
+  chg: z.string(),
   updatedAt: z.string(),
-  goNoGo: z.object({
-    decision: z.enum(['pending', 'go', 'nogo']),
-    date: isoDate.nullable(),
-    by: z.string(),
-  }),
+})
+
+const goNoGo = z.object({
+  decision: z.enum(['pending', 'go', 'nogo']),
+  date: isoDate.nullable(),
+  by: z.string(),
 })
 
 const extraWindow = window.extend({ id: z.string().min(1), name: z.string() })
@@ -102,13 +100,11 @@ const task = z.object({
   name: z.string(),
   phase,
   kind,
-  owner: z.string(),
-  assignee: z.string(),
   assignedTo: z.string(),
   status: z.string(),
   start: isoDate.nullable(),
   end: isoDate.nullable(),
-  time: z.object({ start: hhmm, end: hhmm.nullable(), timeZone: z.string() }).nullable(),
+  time: z.object({ start: hhmm, end: hhmm.nullable() }).nullable(),
   datesManuallySet: z.boolean(),
   notes: z.string(),
   link: z.string(),
@@ -123,8 +119,9 @@ const upgrade = z.object({
   fromFamily: z.string(),
   cycle: z.string(),
   scheduleStatus: z.string(),
-  snCaseUrl: z.string(),
+  templateId: z.string(),
   notes: z.string(),
+  goNoGo,
   windows: z.object({ dev: window, uat: window.nullable(), prod: window }),
   extraWindows: z.array(extraWindow),
   documents: z.array(docLink),
@@ -143,7 +140,11 @@ export const trackerDocSchema = z.object({
   updatedAt: z.string(),
   settings,
   customers: z.array(customer),
-  template: z.object({ steps: z.array(step) }),
+  templates: z
+    .array(
+      z.object({ id: z.string().min(1), name: z.string(), steps: z.array(templateStepSchema) }),
+    )
+    .min(1),
   upgrades: z.array(upgrade),
 })
 

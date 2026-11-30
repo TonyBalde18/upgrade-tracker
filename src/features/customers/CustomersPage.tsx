@@ -21,12 +21,12 @@ import { useUi } from '@/store/ui'
 import { deleteCustomer } from '@/store/upgradeActions'
 import { undo } from '@/store/tracker'
 import { useIsViewer } from '@/store/auth'
-import type { Customer, EnvKey } from '@/lib/model/types'
+import { DEFAULT_TEMPLATE_ID, type Contact, type Customer, type EnvKey } from '@/lib/model/types'
 import { customerDefaults } from '@/lib/model/defaults'
 import { customerColors } from '@/theme/brand'
-import { diffDaysIso, formatDay, todayIn } from '@/lib/dates'
+import { diffDaysIso, formatDay, todayCet } from '@/lib/dates'
 import { activeUpgradeFor } from '@/lib/upgrade/logic'
-import { setCustomerDocuments, setEnvNames } from '@/store/upgradeActions'
+import { setCustomerDocuments, setCustomerTemplate, setEnvNames } from '@/store/upgradeActions'
 import { DocLinksEditor } from '@/components/ui/DocLinks'
 import { ReleaseIcon } from '@/components/ui/Release'
 import { progressOf } from '@/lib/template/schedule'
@@ -38,6 +38,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Field, Input, Textarea } from '@/components/ui/Input'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Segmented } from '@/components/ui/Segmented'
+import { Select } from '@/components/ui/Select'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Switch } from '@/components/ui/Switch'
 import { ProgressRing } from '@/components/ui/ProgressRing'
@@ -124,6 +125,157 @@ function ConsultantsEditor({
   )
 }
 
+/** The customer's people: offered in "Assigned to" on their plans. */
+function ContactsEditor({
+  value,
+  onChange,
+  readOnly,
+}: {
+  value: Contact[]
+  onChange: (v: Contact[], what: string) => void
+  readOnly?: boolean
+}) {
+  const [name, setName] = useState('')
+  const [role, setRole] = useState('')
+  const add = () => {
+    const n = name.trim()
+    if (!n || value.some((c) => c.name === n)) return
+    onChange([...value, { id: newId('ct'), name: n, role: role.trim() }], `add contact ${n}`)
+    setName('')
+    setRole('')
+  }
+  const edit = (id: string, patch: Partial<Contact>) =>
+    onChange(
+      value.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      'edit contact',
+    )
+  return (
+    <div className="flex flex-col gap-2">
+      {value.length === 0 && <span className="text-xs text-subtle">No contacts yet.</span>}
+      {value.map((c) => (
+        <div key={c.id} className="flex items-center gap-2">
+          <BlurInput
+            value={c.name}
+            readOnly={readOnly}
+            aria-label="Contact name"
+            onSave={(v) => v && edit(c.id, { name: v })}
+            className="flex-1"
+          />
+          <BlurInput
+            value={c.role}
+            readOnly={readOnly}
+            aria-label={`Role of ${c.name}`}
+            placeholder="Role (Platform owner…)"
+            onSave={(v) => edit(c.id, { role: v })}
+            className="flex-1"
+          />
+          {!readOnly && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Remove ${c.name}`}
+              onClick={() =>
+                onChange(
+                  value.filter((x) => x.id !== c.id),
+                  `remove contact ${c.name}`,
+                )
+              }
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+      ))}
+      {!readOnly && (
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            add()
+          }}
+        >
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Name"
+            aria-label="New contact name"
+            className="flex-1"
+          />
+          <Input
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            placeholder="Role"
+            aria-label="New contact role"
+            className="flex-1"
+          />
+          <Button type="submit" disabled={!name.trim()} aria-label="Add contact">
+            <Plus className="h-4 w-4" />
+          </Button>
+        </form>
+      )}
+    </div>
+  )
+}
+
+/** "#E1292C" (6 hex digits) */
+const HEX = /^#[0-9a-f]{6}$/i
+
+/** Swatches plus a free hex code. */
+function ColourField({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const text = draft ?? value
+  const commit = () => {
+    if (draft === null) return
+    let v = draft.trim()
+    if (/^[0-9a-f]{6}$/i.test(v)) v = `#${v}`
+    if (/^#[0-9a-f]{3}$/i.test(v)) v = `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`
+    if (HEX.test(v) && v.toUpperCase() !== value.toUpperCase()) onChange(v.toUpperCase())
+    setDraft(null)
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Customer colour">
+        {customerColors.map((col) => (
+          <button
+            key={col}
+            type="button"
+            role="radio"
+            aria-checked={value.toUpperCase() === col.toUpperCase()}
+            aria-label={col}
+            onClick={() => onChange(col)}
+            className={cn(
+              'h-7 w-7 cursor-pointer rounded-md border-2 transition-transform hover:scale-110',
+              value.toUpperCase() === col.toUpperCase() ? 'border-text' : 'border-transparent',
+            )}
+            style={{ backgroundColor: col }}
+          />
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          value={HEX.test(value) ? value : '#94A3B8'}
+          onChange={(e) => onChange(e.target.value.toUpperCase())}
+          aria-label="Pick any colour"
+          className="h-8 w-10 cursor-pointer rounded-md border border-border bg-surface p-0.5"
+        />
+        <Input
+          value={text}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          aria-label="Colour hex code"
+          aria-invalid={
+            draft !== null && !HEX.test(draft.trim().replace(/^([0-9a-f]{6})$/i, '#$1'))
+          }
+          placeholder="#E1292C"
+          className="w-28 font-mono uppercase"
+        />
+      </div>
+    </div>
+  )
+}
+
 const ENV_ROLE: Record<EnvKey, string> = {
   dev: 'Development environment',
   uat: 'Test environment',
@@ -142,7 +294,7 @@ function CustomerEditor({ customer }: { customer: Customer }) {
   const setNewUpgradeOpen = useUi((s) => s.setNewUpgradeOpen)
   const navigate = useNavigate()
   const { settings } = doc
-  const today = todayIn(settings.displayTimeZone)
+  const today = todayCet()
   const save = (patch: Partial<Customer>) => upsert({ ...customer, ...patch })
   const viewer = useIsViewer()
   const upgrades = useMemo(
@@ -220,24 +372,8 @@ function CustomerEditor({ customer }: { customer: Customer }) {
               }}
             />
           </Field>
-          <Field label="Colour">
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Customer colour">
-              {customerColors.map((col) => (
-                <button
-                  key={col}
-                  type="button"
-                  role="radio"
-                  aria-checked={customer.color === col}
-                  aria-label={col}
-                  onClick={() => save({ color: col })}
-                  className={cn(
-                    'h-7 w-7 cursor-pointer rounded-md border-2 transition-transform hover:scale-110',
-                    customer.color === col ? 'border-text' : 'border-transparent',
-                  )}
-                  style={{ backgroundColor: col }}
-                />
-              ))}
-            </div>
+          <Field label="Colour" hint="Pick a swatch or type a hex code, e.g. #0A6ED1.">
+            <ColourField value={customer.color} onChange={(color) => save({ color })} />
           </Field>
           <div className="flex flex-col gap-2 md:col-span-2">
             <div className="text-xs font-medium text-muted">Environments</div>
@@ -339,6 +475,32 @@ function CustomerEditor({ customer }: { customer: Customer }) {
               placeholder="SharePoint folder, contacts…"
               readOnly={viewer}
               onChange={(documents, what) => setCustomerDocuments(customer.id, documents, what)}
+            />
+          </Field>
+          <Field
+            label="Template"
+            hint="New upgrades of this customer start from this template. Make one from a past upgrade on the Template page."
+          >
+            <Select
+              ariaLabel="Template for new upgrades"
+              value={
+                doc.templates.some((t) => t.id === customer.templateId)
+                  ? customer.templateId
+                  : DEFAULT_TEMPLATE_ID
+              }
+              onChange={(id) => setCustomerTemplate(customer.id, id)}
+              options={doc.templates.map((t) => ({ value: t.id, label: t.name }))}
+            />
+          </Field>
+          <Field
+            label="Contacts"
+            className="md:col-span-2"
+            hint="The customer's people. Suggested in Assigned to on this customer's plans."
+          >
+            <ContactsEditor
+              value={customer.contacts}
+              readOnly={viewer}
+              onChange={(contacts) => save({ contacts })}
             />
           </Field>
           <Field label="Consultants" className="md:col-span-2">

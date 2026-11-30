@@ -7,7 +7,6 @@ import {
   Moon,
   Plus,
   Redo2,
-  Rows3,
   Search,
   Settings as SettingsIcon,
   Sun,
@@ -41,8 +40,6 @@ const menuItem =
 export function TopBar() {
   const openPalette = useUi((s) => s.openPalette)
   const setNewUpgradeOpen = useUi((s) => s.setNewUpgradeOpen)
-  const compact = useUi((s) => s.compact)
-  const toggleCompact = useUi((s) => s.toggleCompact)
   const theme = useTracker((s) => s.doc.settings.theme)
   const updateSettings = useTracker((s) => s.updateSettings)
   const { canUndo, canRedo } = useHistory()
@@ -189,14 +186,6 @@ export function TopBar() {
                   <ThemeIcon className="h-4 w-4" /> Theme: {theme}
                 </DropdownMenu.Item>
               )}
-              <DropdownMenu.CheckboxItem
-                className={menuItem}
-                checked={compact}
-                onCheckedChange={toggleCompact}
-              >
-                <Rows3 className="h-4 w-4" /> Compact rows
-                <span className="ml-auto text-xs text-subtle">{compact ? 'On' : 'Off'}</span>
-              </DropdownMenu.CheckboxItem>
               <DropdownMenu.Separator className="my-1 h-px bg-border" />
               <DropdownMenu.Item
                 className={cn(menuItem, 'text-danger')}

@@ -13,11 +13,10 @@ describe('needs attention', () => {
     expect([...ranks].sort((a, b) => a - b)).toEqual(ranks)
   })
 
-  it('reports the demo clash, blocked steps and missing case links', () => {
+  it('reports the demo clash and blocked steps', () => {
     const items = attentionItems(buildDemoDoc(now), today)
     expect(items.some((i) => i.key.startsWith('clash:'))).toBe(true)
     expect(items.some((i) => i.key.startsWith('blocked:'))).toBe(true)
-    expect(items.some((i) => i.key.startsWith('case:'))).toBe(true)
   })
 
   it('asks for a Go / No-Go shortly before a window and stops once decided', () => {
@@ -26,7 +25,7 @@ describe('needs attention', () => {
     u.windows.prod = { ...u.windows.prod, start: '2026-11-06T00:15', status: 'ws-planned' }
     const key = `gonogo:${u.id}:prod`
     expect(attentionItems(doc, today).some((i) => i.key === key)).toBe(true)
-    u.windows.prod.goNoGo = { decision: 'go', date: today, by: 'SDM' }
+    u.goNoGo = { decision: 'go', date: today, by: 'SDM' }
     expect(attentionItems(doc, today).some((i) => i.key === key)).toBe(false)
   })
 

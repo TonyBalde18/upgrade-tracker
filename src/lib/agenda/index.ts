@@ -2,7 +2,7 @@
  * What is happening when: overdue / blocked tasks, a day-by-day agenda, the next
  * upgrade window and a 30-day activity heat strip. Pure functions over the document.
  */
-import { addDaysIso, diffDaysIso, zonedToInstant } from '@/lib/dates'
+import { addDaysIso, cetInstant, diffDaysIso } from '@/lib/dates'
 import type {
   EnvKey,
   Settings,
@@ -91,7 +91,7 @@ export function agenda(doc: Doc, from: string, to: string): AgendaItem[] {
     for (const nw of allWindows(upgrade)) {
       const w = nw.window
       if (statusCategory(doc.settings.windowStatuses, w.status) === 'cancelled') continue
-      const pos = windowPosition(w, doc.settings.displayTimeZone)
+      const pos = windowPosition(w)
       if (inRange(pos.date))
         items.push({
           key: `${upgrade.id}:w:${nw.key}`,
@@ -177,7 +177,7 @@ export function nextWindow(doc: Doc, now: Date): NextWindow | null {
       if (cat === 'done' || cat === 'cancelled') continue
       let start: Date
       try {
-        start = zonedToInstant(w.start, w.timeZone)
+        start = cetInstant(w.start)
       } catch {
         continue
       }
@@ -236,7 +236,7 @@ export function activityHeat(doc: Doc, today: string, days = 30): HeatDay[] {
     }
     for (const { env, key, window: w } of allWindows(upgrade)) {
       if (statusCategory(doc.settings.windowStatuses, w.status) === 'cancelled') continue
-      const i = diffDaysIso(windowPosition(w, doc.settings.displayTimeZone).date, today)
+      const i = diffDaysIso(windowPosition(w).date, today)
       if (i >= 0 && i < days) out[i]!.windows.push({ upgrade, env, key })
     }
   }

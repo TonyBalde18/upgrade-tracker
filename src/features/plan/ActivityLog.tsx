@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { MessageSquarePlus, Sparkles, StickyNote, Trash2, X } from 'lucide-react'
 import type { Upgrade } from '@/lib/model/types'
-import { formatInZone } from '@/lib/dates'
+import { CET, formatInZone } from '@/lib/dates'
 import { addNote, deleteLogEntry, updateUpgradeMeta } from '@/store/upgradeActions'
 import { Button } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Input'
@@ -12,12 +12,10 @@ export function ActivityLog({
   upgrade,
   open,
   onClose,
-  tz,
 }: {
   upgrade: Upgrade
   open: boolean
   onClose: () => void
-  tz: string
 }) {
   const [note, setNote] = useState('')
   const submit = () => {
@@ -104,7 +102,7 @@ export function ActivityLog({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="text-[0.7rem] text-subtle tabular">
-                      {formatInZone(new Date(e.at), tz, 'EEE d MMM yyyy HH:mm')}
+                      {formatInZone(new Date(e.at), CET, 'EEE d MMM yyyy HH:mm')}
                     </div>
                     <p
                       className={`text-sm break-words whitespace-pre-wrap ${e.kind === 'note' ? 'text-text' : 'text-muted'}`}

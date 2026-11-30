@@ -3,13 +3,12 @@ import { defaultSettings, defaultTemplate } from '@/lib/model/defaults'
 import type { UpgradeWindow } from '@/lib/model/types'
 import { generateTasks, progressOf, recalculateTasks } from './schedule'
 
-const win = (start: string, tz = 'Europe/Zurich'): UpgradeWindow => ({
+const win = (start: string): UpgradeWindow => ({
   start,
-  timeZone: tz,
   durationHours: 3,
   status: 'ws-planned',
+  chg: '',
   updatedAt: '2026-01-01T00:00:00.000Z',
-  goNoGo: { decision: 'pending', date: null, by: '' },
 })
 
 const settings = defaultSettings()
@@ -56,7 +55,7 @@ describe('template scheduling', () => {
   it('fills in the family name and the window time', () => {
     const t = byStep(tasks, 21)
     expect(t.name).toBe('Upgrade Prod to Australia release')
-    expect(t.time).toEqual({ start: '00:15', end: '03:15', timeZone: 'Europe/Zurich' })
+    expect(t.time).toEqual({ start: '00:15', end: '03:15' })
     expect(byStep(tasks, 1).time).toBeNull()
   })
 

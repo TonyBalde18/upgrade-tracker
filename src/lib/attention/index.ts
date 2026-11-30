@@ -5,7 +5,7 @@
 import { addDaysIso, diffDaysIso, formatDay } from '@/lib/dates'
 import type { StatusDef, TrackerDoc, Upgrade } from '@/lib/model/types'
 import { statusCategory } from '@/lib/template/schedule'
-import { allWindows, isActiveUpgrade, windowName } from '@/lib/upgrade/logic'
+import { allWindows, envLabel, isActiveUpgrade, windowName } from '@/lib/upgrade/logic'
 import { weekendWindows, windowClashes, windowPosition } from '@/lib/timeline'
 import { blockedTasks, isOpenTask, overdueTasks } from '@/lib/agenda'
 
@@ -101,16 +101,22 @@ export function attentionItems(doc: Doc, today: string): AttentionItem[] {
 
     const c = customer(u.customerId)
     const windows = allWindows(u, c)
-    // Go / No-Go still open shortly before a window
-    for (const nw of windows) {
-      const cat = statusCategory(settings.windowStatuses, nw.window.status)
-      if (cat === 'done' || cat === 'cancelled' || nw.window.goNoGo.decision !== 'pending') continue
-      const d = diffDaysIso(windowPosition(nw.window, settings.displayTimeZone).date, today)
-      if (d >= 0 && d <= 3)
+    // Go / No-Go still open shortly before PROD
+    {
+      const prod = u.windows.prod
+      const cat = statusCategory(settings.windowStatuses, prod.status)
+      const d = diffDaysIso(windowPosition(prod).date, today)
+      if (
+        cat !== 'done' &&
+        cat !== 'cancelled' &&
+        u.goNoGo.decision === 'pending' &&
+        d >= 0 &&
+        d <= 3
+      )
         items.push({
-          key: `gonogo:${u.id}:${nw.key}`,
+          key: `gonogo:${u.id}:prod`,
           level: 'medium',
-          title: `${name(u)}: no Go / No-Go yet for ${nw.label}`,
+          title: `${name(u)}: no Go / No-Go yet for ${envLabel('prod', c)}`,
           detail: d === 0 ? 'Window today' : `Window in ${plural(d, 'day')}`,
           to: `/upgrades/${u.id}`,
         })
@@ -119,9 +125,7 @@ export function attentionItems(doc: Doc, today: string): AttentionItem[] {
     // not approved yet, but the first window is close
     if (statusCategory(settings.scheduleStatuses, u.scheduleStatus) === 'planned') {
       const first = windows[0]
-      const d = first
-        ? diffDaysIso(windowPosition(first.window, settings.displayTimeZone).date, today)
-        : 99
+      const d = first ? diffDaysIso(windowPosition(first.window).date, today) : 99
       if (d >= 0 && d <= 14)
         items.push({
           key: `approval:${u.id}`,
@@ -131,14 +135,6 @@ export function attentionItems(doc: Doc, today: string): AttentionItem[] {
           to: `/upgrades/${u.id}`,
         })
     }
-
-    if (!u.snCaseUrl.trim())
-      items.push({
-        key: `case:${u.id}`,
-        level: 'low',
-        title: `${name(u)}: no ServiceNow case link`,
-        to: `/upgrades/${u.id}`,
-      })
   }
 
   // weekend windows in the next 60 days

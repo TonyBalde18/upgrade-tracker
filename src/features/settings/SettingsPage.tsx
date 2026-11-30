@@ -20,14 +20,13 @@ import { Field, Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Segmented'
 import { Switch } from '@/components/ui/Switch'
-import { TimeZoneSelect } from '@/components/ui/TimeZoneSelect'
 import { PeopleListEditor } from './PeopleListEditor'
 import { DataSection } from './DataSection'
 import { StatusListEditor } from './StatusListEditor'
 import { ReleasesSection } from './ReleasesSection'
 import { ViewAccessSection } from './ViewAccessSection'
 import { useIsViewer } from '@/store/auth'
-import { formatInZone, zoneAbbr } from '@/lib/dates'
+import { CET, cetAbbr, formatInZone } from '@/lib/dates'
 import type { MotionPref, ThemePref } from '@/lib/model/types'
 
 const SECTIONS = [
@@ -117,22 +116,12 @@ function TimeSection() {
     >
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Field
-          label="Display time zone"
-          hint={`Now: ${formatInZone(now, settings.displayTimeZone, 'EEE d MMM yyyy HH:mm')} ${zoneAbbr(settings.displayTimeZone)}`}
+          label="Time zone"
+          hint="Every time in the app is Central European time, like Zurich."
         >
-          <TimeZoneSelect
-            value={settings.displayTimeZone}
-            onChange={(tz) => update({ displayTimeZone: tz }, `Display time zone → ${tz}`)}
-          />
-        </Field>
-        <Field
-          label="Default window time zone"
-          hint="Used for new DEV / UAT / PROD windows (e.g. 00:15 CET)."
-        >
-          <TimeZoneSelect
-            value={settings.defaultWindowTimeZone}
-            onChange={(tz) => update({ defaultWindowTimeZone: tz }, `Default window zone → ${tz}`)}
-          />
+          <div className="flex h-9 items-center text-sm">
+            CET / CEST · now {formatInZone(now, CET, 'EEE d MMM yyyy HH:mm')} {cetAbbr(now)}
+          </div>
         </Field>
         <Field label="Default window duration (hours)" htmlFor="dur">
           <Input
@@ -272,15 +261,11 @@ export default function SettingsPage() {
             </Section>
             <Section
               id="people"
-              title="Owners, assignees & people"
+              title="Team & groups"
               icon={<Users className="h-4 w-4" />}
-              description="Pick lists for steps. Owner and Assignee are teams or roles; Assigned to is the person doing the step."
+              description="Suggested in Assigned to, together with P4M, the customer's name and the customer's contacts (set on the Customers page). You can always type any other name."
             >
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-                <PeopleListEditor kind="owners" label="Owners" />
-                <PeopleListEditor kind="assignees" label="Assignees" />
-                <PeopleListEditor kind="people" label="Assigned to (people)" />
-              </div>
+              <PeopleListEditor label="Team members and groups" />
             </Section>
             <Section
               id="statuses"

@@ -1,5 +1,5 @@
 /**
- * Turns the standard template + an upgrade's windows into dated tasks.
+ * Turns a template + an upgrade's windows into dated tasks.
  * Offsets are calendar days from the anchor window's local date.
  */
 import { addDaysIso, addHoursToHHmm, avoidWeekend } from '@/lib/dates'
@@ -26,9 +26,20 @@ export function statusCategory(list: StatusDef[], id: string): StatusCategory | 
   return list.find((s) => s.id === id)?.category
 }
 
-/** "{family}" becomes the target release, "{test}" the customer's name for the test environment. */
-export function fillFamily(name: string, family: string, testName = 'UAT'): string {
-  return name.replaceAll('{family}', family || '{family}').replaceAll('{test}', testName || 'UAT')
+/**
+ * "{family}" becomes the target release, "{test}" the customer's name for the test
+ * environment and "{customer}" the customer's name.
+ */
+export function fillFamily(
+  name: string,
+  family: string,
+  testName = 'UAT',
+  customerName = 'Customer',
+): string {
+  return name
+    .replaceAll('{family}', family || '{family}')
+    .replaceAll('{test}', testName || 'UAT')
+    .replaceAll('{customer}', customerName || 'Customer')
 }
 
 export interface StepSchedule {
@@ -52,9 +63,9 @@ export function scheduleStep(step: TemplateStep, windows: Windows): StepSchedule
   let time: TaskTime | null = null
   if (step.timeMode === 'window') {
     const hhmm = win.start.slice(11, 16)
-    time = { start: hhmm, end: addHoursToHHmm(hhmm, win.durationHours), timeZone: win.timeZone }
+    time = { start: hhmm, end: addHoursToHHmm(hhmm, win.durationHours) }
   } else if (step.timeMode === 'fixed' && step.fixedTime) {
-    time = { start: step.fixedTime, end: null, timeZone: win.timeZone }
+    time = { start: step.fixedTime, end: null }
   }
   return { start, end, time, applicable: true }
 }
@@ -66,6 +77,8 @@ export interface GenerateOptions {
   settings: Pick<Settings, 'taskStatuses'>
   /** the customer's name for the test environment (UAT, TEST, STAG, PRP...) */
   testName?: string
+  /** replaces "{customer}" in Assigned to */
+  customerName?: string
   now?: Date
 }
 
@@ -76,6 +89,7 @@ export function generateTasks({
   family,
   settings,
   testName = 'UAT',
+  customerName = 'Customer',
   now = new Date(),
 }: GenerateOptions): Task[] {
   const planned = firstStatusOf(settings.taskStatuses, 'planned')?.id ?? 'ts-not-started'
@@ -89,9 +103,7 @@ export function generateTasks({
       name: fillFamily(step.name, family, testName),
       phase: step.phase,
       kind: step.kind,
-      owner: step.defaultOwner,
-      assignee: step.defaultAssignee,
-      assignedTo: '',
+      assignedTo: fillFamily(step.defaultAssignedTo, family, testName, customerName),
       status: s.applicable ? planned : na,
       start: s.start,
       end: s.end,

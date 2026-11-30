@@ -19,12 +19,12 @@ import { toast } from 'sonner'
 import { useTracker, undo } from '@/store/tracker'
 import { useCustomerFilter, useUi } from '@/store/ui'
 import { resetCanvasPositions, saveCanvasPositions } from '@/store/upgradeActions'
-import { isActiveUpgrade } from '@/lib/upgrade/logic'
+import { ARCHIVE_AFTER_DAYS, byStartDate, isActiveUpgrade, isArchived } from '@/lib/upgrade/logic'
+import { todayCet } from '@/lib/dates'
 import { phaseTone, tones } from '@/theme/brand'
 import { useAppliedTheme } from '@/app/ThemeApplier'
 import { Button } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Select'
-import { Switch } from '@/components/ui/Switch'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { CustomerFilter } from '@/components/ui/CustomerFilter'
@@ -45,25 +45,27 @@ function Canvas() {
   const setNewUpgradeOpen = useUi((s) => s.setNewUpgradeOpen)
   const [status, setStatus] = useState('all')
   const [family, setFamily] = useState('all')
-  const [hideDone, setHideDone] = useState(true)
+  /** active = not finished; recent = also finished ones not archived yet; all = with archived */
+  const [scope, setScope] = useState<'active' | 'recent' | 'all'>('active')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
-  const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers])
   const customerIds = useMemo(() => customers.map((c) => c.id), [customers])
   const picked = useCustomerFilter(customerIds)
   const visible = useMemo(
     () =>
       upgrades
-        .filter((u) => !hideDone || isActiveUpgrade(u, settings))
+        .filter((u) =>
+          scope === 'all'
+            ? true
+            : scope === 'recent'
+              ? !isArchived(u, settings, todayCet())
+              : isActiveUpgrade(u, settings),
+        )
         .filter((u) => status === 'all' || u.scheduleStatus === status)
         .filter((u) => family === 'all' || u.family === family)
         .filter((u) => !picked || picked.has(u.customerId))
-        .sort((a, b) => {
-          const na = customerById.get(a.customerId)?.name ?? ''
-          const nb = customerById.get(b.customerId)?.name ?? ''
-          return na.localeCompare(nb) || a.windows.prod.start.localeCompare(b.windows.prod.start)
-        }),
-    [upgrades, hideDone, status, family, picked, settings, customerById],
+        .sort(byStartDate),
+    [upgrades, scope, status, family, picked, settings],
   )
 
   const graph = useMemo(
@@ -226,10 +228,23 @@ function Canvas() {
                 ]}
               />
             </div>
-            <label className="flex items-center gap-2 px-1 text-xs text-muted">
-              <Switch checked={hideDone} onCheckedChange={setHideDone} label="Hide done" /> Hide
-              done
-            </label>
+            <Tooltip
+              content={`Recent adds upgrades finished in the last ${ARCHIVE_AFTER_DAYS} days. Older ones are archived.`}
+            >
+              <div className="w-40">
+                <Select
+                  size="sm"
+                  ariaLabel="Which upgrades"
+                  value={scope}
+                  onChange={(v) => setScope(v as typeof scope)}
+                  options={[
+                    { value: 'active', label: 'Active' },
+                    { value: 'recent', label: 'Recent' },
+                    { value: 'all', label: 'All + archived' },
+                  ]}
+                />
+              </div>
+            </Tooltip>
             <Tooltip content={hasCustom ? 'Forget dragged positions' : 'Already auto-laid out'}>
               <span>
                 <Button
