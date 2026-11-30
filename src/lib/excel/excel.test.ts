@@ -23,7 +23,7 @@ describe('excel model', () => {
     expect(l('Upgrade Prod to Brazil Release')).toBe('UP')
     expect(l('Schedule clone from Prod to DEV')).toBe('CL')
     expect(l('Freeze on DEV instance', true)).toBe('DEV Freeze')
-    expect(l('Freeze on PROD instance (IOC Celebrations)', true)).toBe('PROD Freeze')
+    expect(l('Freeze on PROD instance (Contoso Events)', true)).toBe('PROD Freeze')
     expect(l('User acceptance testing', true)).toBe('UAT')
     expect(l('Upgrade hypercare', true)).toBe('Hypercare')
     expect(l('Go / No-Go call')).toBe('Go/No-Go')
