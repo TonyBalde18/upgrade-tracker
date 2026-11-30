@@ -209,3 +209,33 @@ describe('app smoke test', () => {
     }
   })
 })
+
+describe('people and team (Ken meeting)', () => {
+  it('shows the Team page with people per week', async () => {
+    useTracker.getState().replaceDoc(buildDemoDoc())
+    const { el, root } = await render('#/team')
+    cleanup = () => root.unmount()
+    expect(el.textContent).toContain('Person or group')
+    expect(el.textContent).toContain('Alex Demo')
+    expect(el.textContent).toContain('People still missing')
+  })
+
+  it('shows the people, both statuses and the plan dates on a plan', async () => {
+    useTracker.getState().replaceDoc(buildDemoDoc())
+    const { el, root } = await render('#/upgrades/demo-upg-1')
+    cleanup = () => root.unmount()
+    expect(el.textContent).toContain('Technical Owner')
+    expect(el.textContent).toContain('Supporting TC')
+    expect(el.textContent).toContain('Internal')
+    expect(el.textContent).toMatch(/Plan: .+ to .+ weeks/)
+    const sdm = el.querySelector<HTMLInputElement>('input[aria-label="SDM"]')
+    expect(sdm?.value).toBe('Alex Demo')
+  })
+
+  it('shows clashes on My week and the timeline', async () => {
+    useTracker.getState().replaceDoc(buildDemoDoc())
+    const { el, root } = await render('#/week')
+    cleanup = () => root.unmount()
+    expect(el.textContent).toContain('Clashes')
+  })
+})

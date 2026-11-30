@@ -30,7 +30,9 @@ const settings = z.object({
   theme: z.enum(['system', 'light', 'dark']),
   defaultWindowDurationHours: z.number().positive(),
   people: z.array(z.string()),
+  clashExempt: z.array(z.string()),
   scheduleStatuses: z.array(statusDef).min(1),
+  internalStatuses: z.array(statusDef).min(1),
   windowStatuses: z.array(statusDef).min(1),
   taskStatuses: z.array(statusDef).min(1),
   releaseLogos: z.record(z.string(), logoDataUrl).optional(),
@@ -119,6 +121,13 @@ const upgrade = z.object({
   fromFamily: z.string(),
   cycle: z.string(),
   scheduleStatus: z.string(),
+  internalStatus: z.string(),
+  roles: z.object({
+    sdm: z.string(),
+    technicalOwner: z.string(),
+    supportingTc: z.string(),
+    architect: z.string(),
+  }),
   templateId: z.string(),
   notes: z.string(),
   goNoGo,
@@ -130,7 +139,9 @@ const upgrade = z.object({
   canvas: z.object({
     nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
   }),
-  log: z.array(z.object({ at: z.string(), text: z.string(), kind: z.enum(['auto', 'note']) })),
+  log: z.array(
+    z.object({ at: z.string(), text: z.string(), kind: z.enum(['auto', 'note', 'milestone']) }),
+  ),
   createdAt: z.string(),
   updatedAt: z.string(),
 })

@@ -28,7 +28,7 @@ import { undo, useTracker } from '@/store/tracker'
 import { useUi } from '@/store/ui'
 import type { EnvKey, Task, UpgradeWindow } from '@/lib/model/types'
 import { ENV_KEYS } from '@/lib/model/types'
-import { addDaysIso } from '@/lib/dates'
+import { addDaysIso, diffDaysIso, formatDay } from '@/lib/dates'
 import { countManual, firstStatusOf, progressOf, statusCategory } from '@/lib/template/schedule'
 import {
   envLabel,
@@ -36,6 +36,8 @@ import {
   isActiveUpgrade,
   makeWindow,
   templateById,
+  upgradeEnd,
+  upgradeStart,
   windowOfTask,
   windowTaskId,
   windowWarnings,
@@ -52,6 +54,7 @@ import {
   setGoNoGo,
   setUat,
   shiftDates,
+  shiftFrom,
   updateTask,
   updateUpgradeMeta,
   updateWindow,
@@ -74,6 +77,7 @@ import { DetailsPanel, previousLessons } from './DetailsPanel'
 import { useIsViewer } from '@/store/auth'
 import { DuplicateDialog, RecalcDialog, ShiftDialog } from './PlanDialogs'
 import { useToday } from './gantt'
+import { PeopleBar } from './PeopleBar'
 
 const menuItem =
   'flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-surface-2 data-[disabled]:opacity-40'
@@ -135,6 +139,7 @@ export default function PlanPage() {
   const [recalcOpen, setRecalcOpen] = useState(false)
   const [shiftOpen, setShiftOpen] = useState(false)
   const [dupOpen, setDupOpen] = useState(false)
+  const [shiftFromTask, setShiftFromTask] = useState<Task | null>(null)
   const [celebrate, setCelebrate] = useState(false)
 
   const progress = upgrade ? progressOf(upgrade.tasks, settings.taskStatuses) : 0
@@ -367,14 +372,42 @@ export default function PlanPage() {
               />
             </span>
           </h1>
+          <Tooltip content="From the first step to the last step of the plan">
+            <div className="w-fit px-1 text-xs text-muted tabular">
+              Plan: {formatDay(upgradeStart(upgrade), 'EEE d MMM')} to{' '}
+              {formatDay(upgradeEnd(upgrade), 'EEE d MMM yyyy')} ·{' '}
+              {Math.ceil((diffDaysIso(upgradeEnd(upgrade), upgradeStart(upgrade)) + 1) / 7)} weeks
+            </div>
+          </Tooltip>
         </div>
-        <StatusCell
-          value={upgrade.scheduleStatus}
-          statuses={settings.scheduleStatuses}
-          onCommit={(scheduleStatus) => updateUpgradeMeta(upgrade.id, { scheduleStatus })}
-          ariaLabel="Schedule status"
-          size="md"
-        />
+        <div className="flex flex-col gap-0.5">
+          <span className="px-1 text-[0.65rem] text-subtle">Approval</span>
+          <Tooltip content="Approval status, agreed with the customer. Shown in exports.">
+            <div>
+              <StatusCell
+                value={upgrade.scheduleStatus}
+                statuses={settings.scheduleStatuses}
+                onCommit={(scheduleStatus) => updateUpgradeMeta(upgrade.id, { scheduleStatus })}
+                ariaLabel="Approval status"
+                size="md"
+              />
+            </div>
+          </Tooltip>
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <span className="px-1 text-[0.65rem] text-subtle">Internal</span>
+          <Tooltip content="Internal status: our own follow-up (people, rescheduling...). Never in exports for the customer.">
+            <div>
+              <StatusCell
+                value={upgrade.internalStatus}
+                statuses={settings.internalStatuses}
+                onCommit={(internalStatus) => updateUpgradeMeta(upgrade.id, { internalStatus })}
+                ariaLabel="Internal status"
+                size="md"
+              />
+            </div>
+          </Tooltip>
+        </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {viewer ? (
@@ -526,6 +559,8 @@ export default function PlanPage() {
         </div>
       </div>
 
+      <PeopleBar upgrade={upgrade} doc={doc} today={today} readOnly={viewer} />
+
       {/* windows */}
       <motion.div
         layout
@@ -596,6 +631,7 @@ export default function PlanPage() {
         highlightTaskId={params.get('task')}
         onStatus={onTaskStatus}
         customer={customer}
+        onShiftFrom={setShiftFromTask}
       />
       <DetailsPanel
         upgrade={upgrade}
@@ -621,6 +657,21 @@ export default function PlanPage() {
             shiftDates(upgrade.id, days, windows)
             setShiftOpen(false)
             toast.success(`Dates shifted by ${days > 0 ? '+' : ''}${days} day(s)`, {
+              action: { label: 'Undo', onClick: undo },
+            })
+          }}
+        />
+      )}
+      {shiftFromTask && (
+        <ShiftDialog
+          open
+          fromStep={shiftFromTask.name}
+          onClose={() => setShiftFromTask(null)}
+          onRun={(days) => {
+            const n = shiftFrom(upgrade.id, shiftFromTask.id, days)
+            setShiftFromTask(null)
+            toast.success(`${n} step(s) moved ${days > 0 ? '+' : ''}${days} day(s)`, {
+              description: 'Windows from that day on moved too.',
               action: { label: 'Undo', onClick: undo },
             })
           }}

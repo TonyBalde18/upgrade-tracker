@@ -263,7 +263,7 @@ export default function SettingsPage() {
               id="people"
               title="Team & groups"
               icon={<Users className="h-4 w-4" />}
-              description="Suggested in Assigned to, together with P4M, the customer's name and the customer's contacts (set on the Customers page). You can always type any other name."
+              description="Suggested in Assigned to and in the people of an upgrade, together with P4M, the customer's name and the customer's contacts (set on the Customers page). You can always type any other name. The person icon says whether a name is checked for clashes (the same person on two upgrades the same day)."
             >
               <PeopleListEditor label="Team members and groups" />
             </Section>
@@ -276,8 +276,13 @@ export default function SettingsPage() {
               <div className="flex flex-col gap-8">
                 <StatusListEditor
                   list="scheduleStatuses"
-                  title="Upgrade schedule status"
-                  description="The legend of the global grid (Requested, Confirmed…)."
+                  title="Approval status"
+                  description="Agreed with the customer (Proposed, Pending approval, Approved...). Shown in exports and as the legend of the timeline."
+                />
+                <StatusListEditor
+                  list="internalStatuses"
+                  title="Internal status"
+                  description="Our own follow-up next to the approval status (Upcoming, Must reschedule, Assigning people, Team complete...). Never in the Excel, PDF or calendar exports."
                 />
                 <StatusListEditor
                   list="windowStatuses"

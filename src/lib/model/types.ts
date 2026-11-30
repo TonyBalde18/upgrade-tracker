@@ -43,7 +43,8 @@ export interface StatusDef {
   category: StatusCategory
 }
 
-export type StatusListKey = 'scheduleStatuses' | 'windowStatuses' | 'taskStatuses'
+export type StatusListKey =
+  'scheduleStatuses' | 'internalStatuses' | 'windowStatuses' | 'taskStatuses'
 
 export type ThemePref = 'system' | 'light' | 'dark'
 export type MotionPref = 'system' | 'on' | 'off'
@@ -55,7 +56,11 @@ export interface Settings {
   defaultWindowDurationHours: number
   /** your team and groups (P4M, SDM, MS team, colleagues), offered in "Assigned to" */
   people: string[]
+  /** names never checked for clashes (P4M, the whole company...) */
+  clashExempt: string[]
   scheduleStatuses: StatusDef[]
+  /** our own follow-up of an upgrade, never shown to customers */
+  internalStatuses: StatusDef[]
   windowStatuses: StatusDef[]
   taskStatuses: StatusDef[]
   /**
@@ -210,7 +215,25 @@ export interface Task {
 export interface LogEntry {
   at: string
   text: string
-  kind: 'auto' | 'note'
+  /** milestone = a key event (window done, freeze end, clone, Go / No-Go...) */
+  kind: 'auto' | 'note' | 'milestone'
+}
+
+/** The people responsible for one upgrade. */
+export interface UpgradeRoles {
+  sdm: string
+  technicalOwner: string
+  supportingTc: string
+  architect: string
+}
+
+export type RoleKey = keyof UpgradeRoles
+export const ROLE_KEYS: readonly RoleKey[] = ['sdm', 'technicalOwner', 'supportingTc', 'architect']
+export const ROLE_LABEL: Record<RoleKey, string> = {
+  sdm: 'SDM',
+  technicalOwner: 'Technical Owner',
+  supportingTc: 'Supporting TC',
+  architect: 'Architect',
 }
 
 export interface Upgrade {
@@ -220,6 +243,10 @@ export interface Upgrade {
   fromFamily: string
   cycle: string
   scheduleStatus: string // StatusDef id from settings.scheduleStatuses
+  /** internal status, StatusDef id from settings.internalStatuses (never shown to customers) */
+  internalStatus: string
+  /** SDM, Technical Owner, Supporting TC, Architect */
+  roles: UpgradeRoles
   /** template the plan was made from */
   templateId: string
   notes: string

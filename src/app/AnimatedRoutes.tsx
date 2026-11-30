@@ -12,6 +12,7 @@ const TemplatePage = lazy(() => import('@/features/template/TemplatePage'))
 const TimelinePage = lazy(() => import('@/features/timeline/TimelinePage'))
 const CanvasPage = lazy(() => import('@/features/canvas/CanvasPage'))
 const WeekPage = lazy(() => import('@/features/week/WeekPage'))
+const TeamPage = lazy(() => import('@/features/team/TeamPage'))
 const PrintPlanPage = lazy(() => import('@/features/print/PrintPlanPage'))
 const PrintOverviewPage = lazy(() => import('@/features/print/PrintOverviewPage'))
 
@@ -39,6 +40,7 @@ export function AnimatedRoutes() {
             <Route path="/canvas" element={<CanvasPage />} />
             <Route path="/timeline" element={<TimelinePage />} />
             <Route path="/week" element={<WeekPage />} />
+            <Route path="/team" element={<TeamPage />} />
             <Route path="/customers" element={<CustomersPage />} />
             <Route path="/customers/:customerId" element={<CustomersPage />} />
             <Route path="/upgrades/:upgradeId" element={<PlanPage />} />

@@ -1,7 +1,16 @@
 import { motion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { AlarmClock, CalendarCheck2, CalendarPlus, ChevronDown, OctagonAlert } from 'lucide-react'
+import {
+  AlarmClock,
+  CalendarCheck2,
+  CalendarPlus,
+  ChevronDown,
+  OctagonAlert,
+  UserRound,
+} from 'lucide-react'
+import { Link } from 'react-router'
+import { peopleClashes, peopleOfTask, roleNames } from '@/lib/people'
 import { useCustomerFilter, useUi } from '@/store/ui'
 import { CustomerFilter } from '@/components/ui/CustomerFilter'
 import { Select } from '@/components/ui/Select'
@@ -97,19 +106,39 @@ export default function WeekPage() {
     setPersonState(p)
     writeString('weekPerson', p)
   }
-  const people = settings.people
+  const people = useMemo(
+    () => [...new Set([...settings.people, ...roleNames(doc.upgrades)])],
+    [settings.people, doc.upgrades],
+  )
   const who = person && person !== NOBODY && !people.includes(person) ? '' : person
 
   const filterDoc = useMemo(() => {
     let upgrades = picked ? doc.upgrades.filter((u) => picked.has(u.customerId)) : doc.upgrades
+    // a step assigned to a role (e.g. "SDM") counts for the person in that role
+    const mine = (u: (typeof upgrades)[number], t: (typeof u.tasks)[number]) =>
+      t.assignedTo === who ||
+      peopleOfTask(t, u, customerById.get(u.customerId)).some(
+        (n) => n.toLowerCase() === who.toLowerCase(),
+      )
     if (who)
       upgrades = upgrades.map((u) => ({
         ...u,
-        tasks: u.tasks.filter((t) => (who === NOBODY ? !t.assignedTo : t.assignedTo === who)),
+        tasks: u.tasks.filter((t) => (who === NOBODY ? !t.assignedTo : mine(u, t))),
       }))
     return { ...doc, upgrades }
-  }, [doc, picked, who])
+  }, [doc, picked, who, customerById])
   const overdue = useMemo(() => overdueTasks(filterDoc, today), [filterDoc, today])
+  const clashes = useMemo(() => {
+    const end = addDaysIso(today, Number(span) - 1)
+    const docForClashes = picked
+      ? { ...doc, upgrades: doc.upgrades.filter((u) => picked.has(u.customerId)) }
+      : doc
+    return peopleClashes(docForClashes, today).filter(
+      (c) =>
+        c.days[0]! <= end &&
+        (!who || who === NOBODY || c.person.toLowerCase() === who.toLowerCase()),
+    )
+  }, [doc, picked, today, span, who])
   const blocked = useMemo(() => blockedTasks(filterDoc), [filterDoc])
   const items = useMemo(
     () => agenda(filterDoc, today, addDaysIso(today, Number(span) - 1)),
@@ -180,7 +209,7 @@ export default function WeekPage() {
         />
       </div>
 
-      <div className="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-3">
         <Section
           icon={<AlarmClock className="h-4 w-4" />}
           title="Overdue"
@@ -220,6 +249,35 @@ export default function WeekPage() {
               customer={customerById.get(b.upgrade.customerId)}
               settings={settings}
             />
+          ))}
+        </Section>
+        <Section
+          icon={<UserRound className="h-4 w-4" />}
+          title="Clashes"
+          count={clashes.length}
+          tone="danger"
+        >
+          {clashes.length === 0 && (
+            <p className="px-1 pb-1 text-sm text-subtle">Nobody is on two upgrades the same day.</p>
+          )}
+          {clashes.map((c) => (
+            <div key={c.key} className="rounded-lg bg-surface-2 px-3 py-2 text-xs">
+              <b>{c.person}</b> on{' '}
+              {c.days.length === 1
+                ? formatDay(c.days[0], 'EEE d MMM')
+                : `${c.days.length} days from ${formatDay(c.days[0], 'EEE d MMM')}`}
+              :{' '}
+              <Link to={`/upgrades/${c.a.upgradeId}`} className="underline">
+                {customerById.get(c.a.customerId)?.name ?? '?'}
+              </Link>{' '}
+              and{' '}
+              <Link to={`/upgrades/${c.b.upgradeId}`} className="underline">
+                {customerById.get(c.b.customerId)?.name ?? '?'}
+              </Link>
+              <div className="truncate text-muted">
+                {c.a.tasks[0]?.name} / {c.b.tasks[0]?.name}
+              </div>
+            </div>
           ))}
         </Section>
       </div>

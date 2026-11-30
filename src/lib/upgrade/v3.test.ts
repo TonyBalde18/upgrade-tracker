@@ -3,16 +3,20 @@ import { buildDemoDoc } from '@/demo/demo-data'
 import { defaultSettings } from '@/lib/model/defaults'
 import { DEFAULT_TEMPLATE_ID } from '@/lib/model/types'
 import { generateTasks } from '@/lib/template/schedule'
+import { addDaysIso } from '@/lib/dates'
 import { parseTemplateFile, templateFileName, templateFileText } from '@/lib/template/file'
 import {
   assignSuggestions,
   byStartDate,
   goNoGoCall,
   isArchived,
+  isMilestoneEntry,
   patchFor,
   stepsFromUpgrade,
   templateById,
   templateForCustomer,
+  shiftFromTask,
+  upgradeEnd,
   upgradeStart,
 } from './logic'
 
@@ -110,5 +114,52 @@ describe('order, archive, Assigned to', () => {
     const u = buildDemoDoc(now).upgrades[0]!
     expect(goNoGoCall(u)).toBe(u.tasks.find((t) => t.name === 'Go / No-Go call')!.start)
     expect(goNoGoCall({ tasks: [] })).toBeNull()
+  })
+})
+
+describe('Ken meeting: plan end, shift from a step, milestones', () => {
+  it('ends an upgrade at its last step', () => {
+    const u = buildDemoDoc(now).upgrades[0]!
+    const last = u.tasks
+      .map((t) => t.end ?? t.start)
+      .filter(Boolean)
+      .sort()
+      .at(-1)
+    expect(upgradeEnd(u)).toBe(last)
+    expect(upgradeEnd(u) >= upgradeStart(u)).toBe(true)
+  })
+
+  it('moves one step, the later steps and the later windows only', () => {
+    const u = buildDemoDoc(now).upgrades[0]!
+    const uat = u.tasks.find((t) => t.name === 'User acceptance testing')!
+    const before = u.tasks.find((t) => t.start! < uat.start!)!
+    const r = shiftFromTask(u, uat.id, 5)
+    const get = (id: string) => r.tasks.find((t) => t.id === id)!
+    expect(get(uat.id).start).toBe(addDaysIso(uat.start!, 5))
+    expect(get(uat.id).datesManuallySet).toBe(true)
+    expect(get(before.id).start).toBe(before.start)
+    expect(r.windows.prod.start.slice(0, 10)).toBe(addDaysIso(u.windows.prod.start.slice(0, 10), 5))
+    expect(r.windows.dev).toBe(u.windows.dev)
+    expect(r.movedWindows).toContain('prod')
+    expect(r.movedWindows).not.toContain('dev')
+    expect(shiftFromTask(u, uat.id, 0).moved).toBe(0)
+  })
+
+  it('marks key events in the activity log', () => {
+    expect(isMilestoneEntry({ kind: 'milestone', text: 'x' })).toBe(true)
+    expect(isMilestoneEntry({ kind: 'auto', text: 'PROD window: Planned → Done' })).toBe(true)
+    expect(
+      isMilestoneEntry({ kind: 'auto', text: '"Freeze on DEV instance": Not Started → Completed' }),
+    ).toBe(true)
+    expect(isMilestoneEntry({ kind: 'auto', text: 'Task added in DEV' })).toBe(false)
+    expect(isMilestoneEntry({ kind: 'note', text: 'clone done' })).toBe(false)
+  })
+
+  it('starts new upgrades with the first internal status and empty roles', () => {
+    const doc = buildDemoDoc(now)
+    const u = doc.upgrades[0]!
+    expect(u.roles.sdm).toBe('Alex Demo')
+    expect(doc.settings.internalStatuses[0]!.id).toBe('is-upcoming')
+    expect(doc.settings.clashExempt).toContain('P4M')
   })
 })

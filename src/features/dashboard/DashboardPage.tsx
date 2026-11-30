@@ -332,6 +332,19 @@ function UpgradeCard({
             </Link>
           </div>
         </div>
+        <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+          <StatusBadge
+            status={settings.internalStatuses.find((s) => s.id === upgrade.internalStatus)}
+            size="sm"
+          />
+          <span>
+            <span className="text-subtle">SDM</span> {upgrade.roles.sdm || 'N/A'}
+          </span>
+          <span>
+            <span className="text-subtle">Technical Owner</span>{' '}
+            {upgrade.roles.technicalOwner || 'N/A'}
+          </span>
+        </div>
 
         <PhaseFlowBar flow={flow} />
         <StepsProgress upgrade={upgrade} settings={settings} />

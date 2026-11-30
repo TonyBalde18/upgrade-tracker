@@ -82,6 +82,7 @@ export interface TrackerState {
 
 const LIST_LABEL: Record<StatusListKey, string> = {
   scheduleStatuses: 'schedule status',
+  internalStatuses: 'internal status',
   windowStatuses: 'window status',
   taskStatuses: 'task status',
 }
@@ -172,8 +173,10 @@ export const useTracker = create<TrackerState>()(
           for (const u of d.upgrades) {
             if (list === 'scheduleStatuses' && u.scheduleStatus === id)
               u.scheduleStatus = replacementId
+            if (list === 'internalStatuses' && u.internalStatus === id)
+              u.internalStatus = replacementId
             if (list === 'windowStatuses') {
-              for (const w of [u.windows.dev, u.windows.uat, u.windows.prod]) {
+              for (const w of [u.windows.dev, u.windows.uat, u.windows.prod, ...u.extraWindows]) {
                 if (w && w.status === id) w.status = replacementId
               }
             }
@@ -200,11 +203,14 @@ export const useTracker = create<TrackerState>()(
         if (!name || name === from) return
         get().commit(`Rename "${from}" → "${name}"`, (d) => {
           d.settings.people = d.settings.people.map((x) => (x === from ? name : x))
+          d.settings.clashExempt = d.settings.clashExempt.map((x) => (x === from ? name : x))
           for (const tpl of d.templates)
             for (const s of tpl.steps) if (s.defaultAssignedTo === from) s.defaultAssignedTo = name
           for (const u of d.upgrades) {
             for (const t of u.tasks) if (t.assignedTo === from) t.assignedTo = name
             if (u.goNoGo.by === from) u.goNoGo.by = name
+            for (const k of Object.keys(u.roles) as (keyof typeof u.roles)[])
+              if (u.roles[k] === from) u.roles[k] = name
           }
         })
       },

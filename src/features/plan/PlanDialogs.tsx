@@ -43,10 +43,13 @@ export function ShiftDialog({
   open,
   onClose,
   onRun,
+  fromStep,
 }: {
   open: boolean
   onClose: () => void
   onRun: (days: number, windows: boolean) => void
+  /** move only this step and the later ones */
+  fromStep?: string
 }) {
   const [days, setDays] = useState(7)
   const [windows, setWindows] = useState(true)
@@ -54,8 +57,12 @@ export function ShiftDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Shift all dates"
-      description="Moves every task (and optionally the windows) by the same number of days. Use a negative number to move earlier."
+      title={fromStep ? 'Move this step and the later ones' : 'Shift all dates'}
+      description={
+        fromStep
+          ? `Moves "${fromStep}", every step starting the same day or later, and the windows from that day on. Earlier steps stay where they are. Use a negative number to move earlier.`
+          : 'Moves every task (and optionally the windows) by the same number of days. Use a negative number to move earlier.'
+      }
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -89,10 +96,12 @@ export function ShiftDialog({
             />
           </div>
         </Field>
-        <label className="flex items-center gap-3 text-sm">
-          <Switch checked={windows} onCheckedChange={setWindows} label="Also move the windows" />
-          Also move the DEV / UAT / PROD windows
-        </label>
+        {!fromStep && (
+          <label className="flex items-center gap-3 text-sm">
+            <Switch checked={windows} onCheckedChange={setWindows} label="Also move the windows" />
+            Also move the DEV / UAT / PROD windows
+          </label>
+        )}
       </div>
     </Dialog>
   )

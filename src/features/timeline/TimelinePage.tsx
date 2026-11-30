@@ -51,6 +51,7 @@ import { cn } from '@/components/ui/cn'
 import { CustomerFilter } from '@/components/ui/CustomerFilter'
 import { useElementWidth } from '@/features/plan/gantt'
 import { labelWidthFor, ROW_H, TimelineRow, type DragPreview } from './TimelineRow'
+import { peopleClashes, type PeopleClash } from '@/lib/people'
 
 type Zoom = '2w' | '6w' | 'q' | '6m' | 'y'
 const ZOOM_DAYS: Record<Zoom, number> = { '2w': 14, '6w': 42, q: 91, '6m': 182, y: 365 }
@@ -139,6 +140,13 @@ export default function TimelinePage() {
     [allClash],
   )
   const weekend = useMemo(() => weekendWindows(rows, settings, today), [rows, settings, today])
+  // the same person on two upgrades the same day, per upgrade
+  const peopleByUpgrade = useMemo(() => {
+    const m = new Map<string, PeopleClash[]>()
+    for (const c of peopleClashes(doc, today))
+      for (const id of [c.a.upgradeId, c.b.upgradeId]) m.set(id, [...(m.get(id) ?? []), c])
+    return m
+  }, [doc, today])
 
   // --- zoom with animation, keeping the centre date in place -----------------
   const centreDay = () => {
@@ -579,6 +587,8 @@ export default function TimelinePage() {
                   width={width}
                   firstOfGroup={i === 0 || rows[i - 1]!.customerId !== u.customerId}
                   clashKeys={clashKeys}
+                  people={peopleByUpgrade.get(u.id)}
+                  customers={doc.customers}
                   rowH={rowH}
                   preview={preview && preview.markerId.startsWith(`${u.id}:`) ? preview : null}
                   suppressClick={suppressClick}

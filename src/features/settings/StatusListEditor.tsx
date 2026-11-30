@@ -19,8 +19,10 @@ function usageCount(doc: TrackerDoc, list: StatusListKey, id: string): number {
   let n = 0
   for (const u of doc.upgrades) {
     if (list === 'scheduleStatuses' && u.scheduleStatus === id) n++
+    if (list === 'internalStatuses' && u.internalStatus === id) n++
     if (list === 'windowStatuses')
-      for (const w of [u.windows.dev, u.windows.uat, u.windows.prod]) if (w?.status === id) n++
+      for (const w of [u.windows.dev, u.windows.uat, u.windows.prod, ...u.extraWindows])
+        if (w?.status === id) n++
     if (list === 'taskStatuses') for (const t of u.tasks) if (t.status === id) n++
   }
   return n

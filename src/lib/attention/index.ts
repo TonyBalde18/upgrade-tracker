@@ -8,6 +8,7 @@ import { statusCategory } from '@/lib/template/schedule'
 import { allWindows, envLabel, isActiveUpgrade, windowName } from '@/lib/upgrade/logic'
 import { weekendWindows, windowClashes, windowPosition } from '@/lib/timeline'
 import { blockedTasks, isOpenTask, overdueTasks } from '@/lib/agenda'
+import { peopleClashes } from '@/lib/people'
 
 export type AttentionLevel = 'high' | 'medium' | 'low'
 
@@ -78,6 +79,22 @@ export function attentionItems(doc: Doc, today: string): AttentionItem[] {
       title: `Same night: ${parts.join(' and ')}`,
       detail: `Night of ${formatDay(c.key, 'EEE d MMM')}`,
       to: '/timeline',
+    })
+  }
+
+  // the same person on two upgrades the same day (next 60 days)
+  for (const c of peopleClashes(doc, today)) {
+    if (c.days[0]! > addDaysIso(today, 60)) continue
+    const n = c.days.length
+    items.push({
+      key: `people:${c.key}`,
+      level: c.days[0]! <= addDaysIso(today, 14) ? 'high' : 'medium',
+      title: `${c.person} on two upgrades the same day: ${customer(c.a.customerId)?.name ?? '?'} and ${customer(c.b.customerId)?.name ?? '?'}`,
+      detail:
+        n === 1
+          ? `${formatDay(c.days[0], 'EEE d MMM')}: ${c.a.tasks[0]?.name} / ${c.b.tasks[0]?.name}`
+          : `${plural(n, 'day')} from ${formatDay(c.days[0], 'EEE d MMM')}`,
+      to: '/team',
     })
   }
 

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { Plus, UserCheck, UserX, X } from 'lucide-react'
 import { useTracker } from '@/store/tracker'
 import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
@@ -9,6 +9,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 /** Editable chips for your team and groups (Settings.people). Renaming updates every step. */
 export function PeopleListEditor({ label }: { label: string }) {
   const values = useTracker((s) => s.doc.settings.people)
+  const exempt = useTracker((s) => s.doc.settings.clashExempt)
   const updateSettings = useTracker((s) => s.updateSettings)
   const renamePerson = useTracker((s) => s.renamePerson)
   const [draft, setDraft] = useState('')
@@ -69,6 +70,36 @@ export function PeopleListEditor({ label }: { label: string }) {
                   </button>
                 </Tooltip>
               )}
+              <Tooltip
+                content={
+                  exempt.includes(v)
+                    ? 'Not checked for clashes (a whole company or a large team). Click to check.'
+                    : 'Checked for clashes: warns when on two upgrades the same day. Click to stop.'
+                }
+              >
+                <button
+                  type="button"
+                  aria-label={`${exempt.includes(v) ? 'Check' : 'Do not check'} ${v} for clashes`}
+                  aria-pressed={!exempt.includes(v)}
+                  onClick={() =>
+                    updateSettings(
+                      {
+                        clashExempt: exempt.includes(v)
+                          ? exempt.filter((x) => x !== v)
+                          : [...exempt, v],
+                      },
+                      `${v}: ${exempt.includes(v) ? 'checked' : 'not checked'} for clashes`,
+                    )
+                  }
+                  className="cursor-pointer rounded-full p-1 text-subtle hover:bg-surface-3 hover:text-text"
+                >
+                  {exempt.includes(v) ? (
+                    <UserX className="h-3 w-3" />
+                  ) : (
+                    <UserCheck className="h-3 w-3 text-success" />
+                  )}
+                </button>
+              </Tooltip>
               <button
                 type="button"
                 aria-label={`Remove ${v}`}

@@ -11,6 +11,7 @@ import {
   DEFAULT_ENV_NAMES,
   defaultSettings,
   defaultTemplate,
+  emptyRoles,
   newGoNoGo,
 } from '@/lib/model/defaults'
 import { DEFAULT_TEMPLATE_ID, SCHEMA_VERSION, type TrackerDoc } from '@/lib/model/types'
@@ -242,7 +243,7 @@ function normalizeWindow(w: unknown): unknown {
   return isObject(w) && typeof w.chg !== 'string' ? { ...w, chg: '' } : w
 }
 
-function normalizeUpgrade(u: Json): Json {
+function normalizeUpgrade(u: Json, closed: Set<string>): Json {
   const windows = isObject(u.windows)
     ? {
         ...u.windows,
@@ -255,7 +256,9 @@ function normalizeUpgrade(u: Json): Json {
     documents: [],
     lessonsLearned: '',
     templateId: DEFAULT_TEMPLATE_ID,
+    internalStatus: closed.has(String(u.scheduleStatus)) ? 'is-closed' : 'is-upcoming',
     ...u,
+    roles: { ...emptyRoles(), ...(isObject(u.roles) ? u.roles : {}) },
     goNoGo: isObject(u.goNoGo) ? u.goNoGo : newGoNoGo(),
     windows,
     extraWindows: list(u.extraWindows).map((x) => normalizeWindow(x)),
@@ -269,20 +272,26 @@ function normalizeUpgrade(u: Json): Json {
 
 /** Fill in fields that are missing (e.g. a hand-edited file) without touching existing values. */
 function normalize(doc: Json): Json {
-  const settings = isObject(doc.settings) ? doc.settings : {}
+  const settings = { ...defaultSettings(), ...(isObject(doc.settings) ? doc.settings : {}) }
+  // upgrades already finished start as Closed in the internal status
+  const closed = new Set(
+    list(settings.scheduleStatuses)
+      .filter((s) => s.category === 'done' || s.category === 'cancelled')
+      .map((s) => String(s.id)),
+  )
   const templates = list(doc.templates).filter((t) => Array.isArray(t.steps))
   if (!templates.some((t) => t.id === DEFAULT_TEMPLATE_ID))
     templates.unshift(defaultTemplate() as unknown as Json)
   return {
     ...doc,
     updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : new Date().toISOString(),
-    settings: { ...defaultSettings(), ...settings },
+    settings,
     customers: Array.isArray(doc.customers)
       ? doc.customers.map((c) => (isObject(c) ? normalizeCustomer(c) : c))
       : [],
     templates,
     upgrades: Array.isArray(doc.upgrades)
-      ? doc.upgrades.map((u) => (isObject(u) ? normalizeUpgrade(u) : u))
+      ? doc.upgrades.map((u) => (isObject(u) ? normalizeUpgrade(u, closed) : u))
       : [],
   }
 }

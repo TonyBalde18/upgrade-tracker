@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import { MessageSquarePlus, Sparkles, StickyNote, Trash2, X } from 'lucide-react'
+import { Flag, MessageSquarePlus, Sparkles, StickyNote, Trash2, X } from 'lucide-react'
+import { isMilestoneEntry } from '@/lib/upgrade/logic'
+import { Segmented } from '@/components/ui/Segmented'
 import type { Upgrade } from '@/lib/model/types'
 import { CET, formatInZone } from '@/lib/dates'
 import { addNote, deleteLogEntry, updateUpgradeMeta } from '@/store/upgradeActions'
@@ -18,6 +20,10 @@ export function ActivityLog({
   onClose: () => void
 }) {
   const [note, setNote] = useState('')
+  const [show, setShow] = useState<'all' | 'key' | 'notes'>('all')
+  const entries = upgrade.log.filter((e) =>
+    show === 'all' ? true : show === 'notes' ? e.kind === 'note' : isMilestoneEntry(e),
+  )
   const submit = () => {
     addNote(upgrade.id, note)
     setNote('')
@@ -80,9 +86,22 @@ export function ActivityLog({
               <MessageSquarePlus className="h-3.5 w-3.5" /> Add note
             </Button>
           </div>
+          <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-2.5">
+            <span className="text-xs text-subtle">Show</span>
+            <Segmented<'all' | 'key' | 'notes'>
+              ariaLabel="Show in the log"
+              value={show}
+              onChange={setShow}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'key', label: 'Key events' },
+                { value: 'notes', label: 'Notes' },
+              ]}
+            />
+          </div>
           <ol className="flex-1 overflow-y-auto p-5">
             <AnimatePresence initial={false}>
-              {upgrade.log.map((e) => (
+              {entries.map((e) => (
                 <motion.li
                   key={e.at + e.text}
                   layout
@@ -92,10 +111,12 @@ export function ActivityLog({
                   className="group relative flex gap-3 pb-4 pl-1"
                 >
                   <span
-                    className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${e.kind === 'note' ? 'bg-accent-soft text-accent-text' : 'bg-surface-3 text-subtle'}`}
+                    className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${e.kind === 'note' ? 'bg-accent-soft text-accent-text' : isMilestoneEntry(e) ? 'bg-[var(--tone-amber-bg)] text-warning' : 'bg-surface-3 text-subtle'}`}
                   >
                     {e.kind === 'note' ? (
                       <StickyNote className="h-3 w-3" />
+                    ) : isMilestoneEntry(e) ? (
+                      <Flag className="h-3 w-3" />
                     ) : (
                       <Sparkles className="h-3 w-3" />
                     )}
@@ -123,8 +144,10 @@ export function ActivityLog({
                 </motion.li>
               ))}
             </AnimatePresence>
-            {upgrade.log.length === 0 && (
-              <li className="text-sm text-subtle">Nothing logged yet.</li>
+            {entries.length === 0 && (
+              <li className="text-sm text-subtle">
+                {upgrade.log.length === 0 ? 'Nothing logged yet.' : 'Nothing of this kind yet.'}
+              </li>
             )}
           </ol>
         </motion.aside>

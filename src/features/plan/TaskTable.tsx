@@ -25,7 +25,16 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ChevronRight, Diamond, ExternalLink, GripVertical, Hand, Plus, Trash2 } from 'lucide-react'
+import {
+  ChevronRight,
+  ChevronsRight,
+  Diamond,
+  ExternalLink,
+  GripVertical,
+  Hand,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import {
   PHASES,
@@ -65,7 +74,7 @@ const COLS: Record<TableMode, Col[]> = {
     { key: 'status', label: 'Status', width: 148 },
     { key: 'start', label: 'Start', width: 124 },
     { key: 'end', label: 'End', width: 124 },
-    { key: 'actions', label: '', width: 34 },
+    { key: 'actions', label: '', width: 60 },
   ],
   table: [
     { key: 'select', label: '', width: 26 },
@@ -78,7 +87,7 @@ const COLS: Record<TableMode, Col[]> = {
     { key: 'time', label: 'Time', width: 88 },
     { key: 'notes', label: 'Notes', width: 220 },
     { key: 'link', label: 'Link', width: 170 },
-    { key: 'actions', label: '', width: 34 },
+    { key: 'actions', label: '', width: 60 },
   ],
 }
 
@@ -107,6 +116,7 @@ interface RowProps {
   onStatus: (task: Task, status: string) => void
   selected: boolean
   onSelect: (taskId: string, on: boolean, range: boolean) => void
+  onShiftFrom?: (task: Task) => void
   rowH: number
 }
 
@@ -121,6 +131,7 @@ const TaskRow = memo(function TaskRow({
   onStatus,
   selected,
   onSelect,
+  onShiftFrom,
   rowH,
 }: RowProps) {
   const {
@@ -289,19 +300,33 @@ const TaskRow = memo(function TaskRow({
         )
       case 'actions':
         return (
-          <Tooltip content="Delete task">
-            <button
-              type="button"
-              aria-label={`Delete ${task.name}`}
-              onClick={() => {
-                deleteTask(upgradeId, task.id)
-                toast('Task deleted', { action: { label: 'Undo', onClick: undo } })
-              }}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-subtle opacity-0 group-hover:opacity-100 hover:bg-danger-soft hover:text-danger focus:opacity-100"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
+          <div className="flex items-center">
+            {onShiftFrom && task.start && (
+              <Tooltip content="Move this step and the later ones…">
+                <button
+                  type="button"
+                  aria-label={`Move ${task.name} and the later steps`}
+                  onClick={() => onShiftFrom(task)}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-3 hover:text-text focus:opacity-100"
+                >
+                  <ChevronsRight className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip content="Delete task">
+              <button
+                type="button"
+                aria-label={`Delete ${task.name}`}
+                onClick={() => {
+                  deleteTask(upgradeId, task.id)
+                  toast('Task deleted', { action: { label: 'Undo', onClick: undo } })
+                }}
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-subtle opacity-0 group-hover:opacity-100 hover:bg-danger-soft hover:text-danger focus:opacity-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          </div>
         )
       default:
         return null
@@ -367,6 +392,7 @@ export function TaskTable({
   highlightTaskId,
   onStatus,
   customer,
+  onShiftFrom,
 }: {
   upgrade: Upgrade
   settings: Settings
@@ -375,6 +401,8 @@ export function TaskTable({
   highlightTaskId: string | null
   onStatus: (task: Task, status: string) => void
   customer?: Customer
+  /** "move this step and the later ones" */
+  onShiftFrom?: (task: Task) => void
 }) {
   const [collapsed, setCollapsed] = useState<Set<Phase>>(new Set())
   const rowH = ROW_H
@@ -650,6 +678,7 @@ export function TaskTable({
                               onStatus={onStatus}
                               selected={selected.has(t.id)}
                               onSelect={onSelect}
+                              onShiftFrom={viewer ? undefined : onShiftFrom}
                               rowH={rowH}
                             />
                           ))}

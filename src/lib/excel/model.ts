@@ -12,7 +12,8 @@ import {
   isWeekend,
   weekdayOf,
 } from '@/lib/dates'
-import { allWindows, envLabel, phaseLabel } from '@/lib/upgrade/logic'
+import { allWindows, envLabel, phaseLabel, upgradeEnd, upgradeStart } from '@/lib/upgrade/logic'
+import { ROLE_KEYS, ROLE_LABEL } from '@/lib/model/types'
 import { progressOf, statusCategory } from '@/lib/template/schedule'
 import { releaseLogoOf } from '@/lib/releases'
 import {
@@ -231,7 +232,14 @@ export function planModel(
   return {
     customer,
     title: `${customer.name} - ${upgrade.fromFamily} to ${upgrade.family} upgrade schedule`,
-    subtitle: `Cycle ${upgrade.cycle} · Status: ${label('scheduleStatuses', upgrade.scheduleStatus)} · ${progress}% complete`,
+    // the internal status is never exported: these files go to the customer
+    subtitle: [
+      `Cycle ${upgrade.cycle} · Status: ${label('scheduleStatuses', upgrade.scheduleStatus)} · ${progress}% complete`,
+      `Plan ${formatDay(upgradeStart(upgrade))} to ${formatDay(upgradeEnd(upgrade))}`,
+      ...ROLE_KEYS.filter((k) => upgrade.roles[k]?.trim()).map(
+        (k) => `${ROLE_LABEL[k]}: ${upgrade.roles[k].trim()}`,
+      ),
+    ].join(' · '),
     windows: allWindows(upgrade, found).flatMap((nw) => {
       const line = {
         env: nw.label,

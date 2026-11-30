@@ -6,6 +6,7 @@ import type {
   Settings,
   StatusDef,
   StepKind,
+  UpgradeRoles,
   NamedTemplate,
   TemplateStep,
   TimeMode,
@@ -32,6 +33,31 @@ export const DEFAULT_SCHEDULE_STATUSES: StatusDef[] = [
   { id: 'ss-cancelled', label: 'Cancelled', tone: 'slate', category: 'cancelled' },
 ]
 
+/**
+ * Our own follow-up of an upgrade, next to the approval status. Never shown to the
+ * customer (not in Excel, PDF or calendar exports).
+ */
+export const DEFAULT_INTERNAL_STATUSES: StatusDef[] = [
+  { id: 'is-upcoming', label: 'Upcoming', tone: 'slate', category: 'planned' },
+  {
+    id: 'is-reschedule',
+    label: 'Must reschedule (auto-upgrade)',
+    tone: 'orange',
+    category: 'blocked',
+  },
+  { id: 'is-assigning', label: 'Assigning people', tone: 'amber', category: 'planned' },
+  { id: 'is-team-complete', label: 'Team complete', tone: 'sky', category: 'confirmed' },
+  { id: 'is-waiting-customer', label: 'Waiting for customer', tone: 'amber', category: 'blocked' },
+  { id: 'is-executing', label: 'Executing', tone: 'violet', category: 'active' },
+  { id: 'is-hypercare', label: 'Hypercare', tone: 'teal', category: 'active' },
+  { id: 'is-closed', label: 'Closed', tone: 'green', category: 'done' },
+]
+
+/** Nobody in a role yet. */
+export function emptyRoles(): UpgradeRoles {
+  return { sdm: '', technicalOwner: '', supportingTc: '', architect: '' }
+}
+
 export const DEFAULT_WINDOW_STATUSES: StatusDef[] = [
   { id: 'ws-planned', label: 'Planned', tone: 'amber', category: 'planned' },
   { id: 'ws-confirmed', label: 'Confirmed', tone: 'sky', category: 'confirmed' },
@@ -51,6 +77,7 @@ export const DEFAULT_TASK_STATUSES: StatusDef[] = [
 /** Categories each status list must always keep at least one status for (the logic relies on them). */
 export const REQUIRED_CATEGORIES = {
   scheduleStatuses: ['planned', 'active', 'done', 'cancelled'],
+  internalStatuses: ['planned'],
   windowStatuses: ['planned', 'done'],
   taskStatuses: ['planned', 'done', 'blocked', 'na'],
 } as const
@@ -58,6 +85,7 @@ export const REQUIRED_CATEGORIES = {
 /** Categories offered when adding a status to each list. */
 export const ALLOWED_CATEGORIES = {
   scheduleStatuses: ['planned', 'confirmed', 'active', 'done', 'cancelled'],
+  internalStatuses: ['planned', 'confirmed', 'active', 'done', 'blocked', 'cancelled'],
   windowStatuses: ['planned', 'confirmed', 'active', 'done', 'cancelled'],
   taskStatuses: ['planned', 'active', 'done', 'blocked', 'na'],
 } as const
@@ -94,7 +122,9 @@ export function defaultSettings(): Settings {
     theme: 'dark',
     defaultWindowDurationHours: 3,
     people: ['P4M', 'SDM', 'MS team'],
+    clashExempt: ['P4M'],
     scheduleStatuses: DEFAULT_SCHEDULE_STATUSES.map((s) => ({ ...s })),
+    internalStatuses: DEFAULT_INTERNAL_STATUSES.map((s) => ({ ...s })),
     windowStatuses: DEFAULT_WINDOW_STATUSES.map((s) => ({ ...s })),
     taskStatuses: DEFAULT_TASK_STATUSES.map((s) => ({ ...s })),
   }

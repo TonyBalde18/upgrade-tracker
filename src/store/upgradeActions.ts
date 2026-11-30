@@ -16,6 +16,8 @@ import {
   type NamedTemplate,
   type Phase,
   type Task,
+  type RoleKey,
+  ROLE_LABEL,
   type TemplateStep,
   type TrackerDoc,
   type Upgrade,
@@ -31,7 +33,9 @@ import {
   duplicateForNextCycle,
   moveTask,
   setUatWindow,
+  shiftFromTask,
   shiftUpgrade,
+  MILESTONE_STEP,
   type NewUpgradeInput,
 } from '@/lib/upgrade/logic'
 import { fillFamily, recalculateTasks, firstStatusOf } from '@/lib/template/schedule'
@@ -70,7 +74,7 @@ const GO_LABEL: Record<GoNoGo['decision'], string> = {
 
 function statusLabel(
   doc: TrackerDoc,
-  list: 'scheduleStatuses' | 'windowStatuses' | 'taskStatuses',
+  list: 'scheduleStatuses' | 'internalStatuses' | 'windowStatuses' | 'taskStatuses',
   id: string,
 ) {
   return doc.settings[list].find((s) => s.id === id)?.label ?? id
@@ -93,7 +97,7 @@ function editUpgrade(
   })
 }
 
-function log(u: Draft<Upgrade>, text: string, kind: 'auto' | 'note' = 'auto') {
+function log(u: Draft<Upgrade>, text: string, kind: 'auto' | 'note' | 'milestone' = 'auto') {
   u.log.unshift({ at: new Date().toISOString(), text, kind })
   if (u.log.length > 500) u.log.length = 500
 }
@@ -121,7 +125,16 @@ export function createUpgrade(input: NewUpgradeInput): string {
 }
 
 export type UpgradeMeta = Partial<
-  Pick<Upgrade, 'family' | 'fromFamily' | 'cycle' | 'notes' | 'scheduleStatus' | 'lessonsLearned'>
+  Pick<
+    Upgrade,
+    | 'family'
+    | 'fromFamily'
+    | 'cycle'
+    | 'notes'
+    | 'scheduleStatus'
+    | 'internalStatus'
+    | 'lessonsLearned'
+  >
 >
 
 export function updateUpgradeMeta(id: string, patch: UpgradeMeta) {
@@ -130,6 +143,8 @@ export function updateUpgradeMeta(id: string, patch: UpgradeMeta) {
     (doc, u) => {
       if (patch.scheduleStatus)
         return `${label(doc, u)}: schedule status → ${statusLabel(doc, 'scheduleStatuses', patch.scheduleStatus)}`
+      if (patch.internalStatus)
+        return `${label(doc, u)}: internal status → ${statusLabel(doc, 'internalStatuses', patch.internalStatus)}`
       return `${label(doc, u)}: edit ${Object.keys(patch).join(', ')}`
     },
     (u, d) => {
@@ -137,6 +152,14 @@ export function updateUpgradeMeta(id: string, patch: UpgradeMeta) {
         log(
           u,
           `Schedule status: ${statusLabel(d as TrackerDoc, 'scheduleStatuses', u.scheduleStatus)} → ${statusLabel(d as TrackerDoc, 'scheduleStatuses', patch.scheduleStatus)}`,
+          'milestone',
+        )
+      }
+      if (patch.internalStatus && patch.internalStatus !== u.internalStatus) {
+        log(
+          u,
+          `Internal status: ${statusLabel(d as TrackerDoc, 'internalStatuses', u.internalStatus)} → ${statusLabel(d as TrackerDoc, 'internalStatuses', patch.internalStatus)}`,
+          'milestone',
         )
       }
       if (patch.family != null && patch.family !== u.family) {
@@ -176,6 +199,7 @@ export function updateWindow(
         log(
           u,
           `${envName(d, u, env)} window: ${statusLabel(d as TrackerDoc, 'windowStatuses', w.status)} → ${statusLabel(d as TrackerDoc, 'windowStatuses', patch.status)}`,
+          'milestone',
         )
       if (patch.chg !== undefined && patch.chg.trim() !== w.chg)
         log(u, `${envName(d, u, env)} CHG: ${patch.chg.trim() || 'removed'}`)
@@ -183,6 +207,7 @@ export function updateWindow(
         log(
           u,
           `${envName(d, u, env)} window moved: ${formatDay(w.start.slice(0, 10))} ${w.start.slice(11)} → ${formatDay(patch.start.slice(0, 10))} ${patch.start.slice(11)}`,
+          'milestone',
         )
       Object.assign(w, patch, { updatedAt: new Date().toISOString() })
       if (patch.chg !== undefined) w.chg = patch.chg.trim()
@@ -197,7 +222,11 @@ export function setGoNoGo(id: string, goNoGo: GoNoGo) {
     (doc, u) => `${label(doc, u)}: Go / No-Go → ${GO_LABEL[goNoGo.decision]}`,
     (u) => {
       if (goNoGo.decision !== u.goNoGo.decision)
-        log(u, `Go / No-Go: ${GO_LABEL[u.goNoGo.decision]} → ${GO_LABEL[goNoGo.decision]}`)
+        log(
+          u,
+          `Go / No-Go: ${GO_LABEL[u.goNoGo.decision]} → ${GO_LABEL[goNoGo.decision]}`,
+          'milestone',
+        )
       u.goNoGo = goNoGo
     },
   )
@@ -251,6 +280,7 @@ export function updateTask(
         log(
           u,
           `"${t.name}": ${statusLabel(d as TrackerDoc, 'taskStatuses', t.status)} → ${statusLabel(d as TrackerDoc, 'taskStatuses', patch.status)}`,
+          t.kind === 'milestone' || MILESTONE_STEP.test(t.name) ? 'milestone' : 'auto',
         )
       const datesTouched = patch.start !== undefined || patch.end !== undefined
       Object.assign(t, patch)
@@ -368,6 +398,52 @@ export function shiftDates(id: string, days: number, includeWindows: boolean) {
         u,
         `All ${includeWindows ? 'windows and task ' : 'task '}dates shifted by ${days > 0 ? '+' : ''}${days} day(s)`,
       )
+    },
+  )
+}
+
+/** Move one step and everything after it by N days (see shiftFromTask). */
+export function shiftFrom(id: string, taskId: string, days: number): number {
+  const doc = st().doc
+  const u = doc.upgrades.find((x) => x.id === id)
+  const t = u?.tasks.find((x) => x.id === taskId)
+  if (!u || !t || days === 0) return 0
+  const res = shiftFromTask(u, taskId, days)
+  if (res.moved === 0) return 0
+  const sign = days > 0 ? '+' : ''
+  editUpgrade(
+    id,
+    (d, x) => `${label(d, x)}: "${t.name}" and later steps ${sign}${days} day(s)`,
+    (du, d) => {
+      du.tasks = res.tasks
+      du.windows = res.windows
+      du.extraWindows = res.extraWindows
+      const wins = res.movedWindows.map((k) =>
+        k.startsWith('x:')
+          ? (u.extraWindows.find((x) => `x:${x.id}` === k)?.name ?? 'Extra')
+          : envName(d, u, k as EnvKey),
+      )
+      log(
+        du,
+        `From "${t.name}" on: ${res.moved} step(s)${wins.length ? ` and the ${wins.join(', ')} window(s)` : ''} moved ${sign}${days} day(s)`,
+        'milestone',
+      )
+    },
+  )
+  return res.moved
+}
+
+/** Set a person of an upgrade (SDM, Technical Owner, Supporting TC, Architect). */
+export function setRole(id: string, role: RoleKey, name: string) {
+  const clean = name.trim().replace(/\s+/g, ' ')
+  const u = st().doc.upgrades.find((x) => x.id === id)
+  if (!u || (u.roles[role] ?? '') === clean) return
+  editUpgrade(
+    id,
+    (doc, x) => `${label(doc, x)}: ${ROLE_LABEL[role]} → ${clean || 'nobody'}`,
+    (x) => {
+      log(x, `${ROLE_LABEL[role]}: ${clean || 'removed'}`)
+      x.roles[role] = clean
     },
   )
 }
@@ -639,6 +715,7 @@ export function moveWindow(id: string, env: EnvKey, days: number, shiftDependent
       log(
         u,
         `${envName(d, u, env)} window moved: ${formatDay(from.slice(0, 10))} → ${formatDay(w.start.slice(0, 10))}${shiftDependents ? ` (${shifted} task(s) moved too)` : ''}`,
+        'milestone',
       )
     },
   )
@@ -706,6 +783,7 @@ export function updateExtraWindow(
         log(
           u,
           `${x.name} window: ${statusLabel(d as TrackerDoc, 'windowStatuses', x.status)} → ${statusLabel(d as TrackerDoc, 'windowStatuses', patch.status)}`,
+          'milestone',
         )
       if (patch.chg !== undefined && patch.chg.trim() !== x.chg)
         log(u, `${x.name} CHG: ${patch.chg.trim() || 'removed'}`)

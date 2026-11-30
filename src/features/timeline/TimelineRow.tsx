@@ -5,14 +5,15 @@ import { useDraggable } from '@dnd-kit/core'
 import type { Customer, EnvKey, GoNoGo, Settings, Upgrade } from '@/lib/model/types'
 import { addDaysIso, diffDaysIso, formatDay } from '@/lib/dates'
 import { phaseSpans, windowPosition, windowState, windowTimeRange } from '@/lib/timeline'
-import { allWindows, goNoGoCall, patchFor } from '@/lib/upgrade/logic'
+import { allWindows, goNoGoCall, patchFor, upgradeEnd, upgradeStart } from '@/lib/upgrade/logic'
+import type { PeopleClash } from '@/lib/people'
 import { progressOf, statusCategory } from '@/lib/template/schedule'
 import { phaseTone } from '@/theme/brand'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { CustomerAvatar } from '@/components/ui/misc'
 import { cn } from '@/components/ui/cn'
-import { Flag } from 'lucide-react'
+import { Flag, UserRound } from 'lucide-react'
 
 export const LABEL_W = 320
 /** Narrow screens: logo and name only */
@@ -165,6 +166,8 @@ export const TimelineRow = memo(function TimelineRow({
   width,
   firstOfGroup,
   clashKeys,
+  people,
+  customers,
   preview,
   suppressClick,
   labelW = LABEL_W,
@@ -179,6 +182,9 @@ export const TimelineRow = memo(function TimelineRow({
   firstOfGroup: boolean
   /** "<upgradeId>:<window key>" of windows that clash with another customer */
   clashKeys: Set<string>
+  /** the same person on this and another upgrade the same day */
+  people?: PeopleClash[]
+  customers?: Customer[]
   preview: DragPreview | null
   suppressClick: () => boolean
   labelW?: number
@@ -191,6 +197,7 @@ export const TimelineRow = memo(function TimelineRow({
   const spans = phaseSpans(upgrade, settings)
   const pct = Math.round(progressOf(upgrade.tasks, settings.taskStatuses) * 100)
   const status = settings.scheduleStatuses.find((s) => s.id === upgrade.scheduleStatus)
+  const internal = settings.internalStatuses.find((s) => s.id === upgrade.internalStatus)
   const xOf = (iso: string) => diffDaysIso(iso, rangeStart) * px
   const open = () => {
     if (!suppressClick()) navigate(`/upgrades/${upgrade.id}`)
@@ -225,8 +232,66 @@ export const TimelineRow = memo(function TimelineRow({
         />
         <div className="flex min-w-0 flex-1 flex-col gap-0">
           <div className="flex items-center justify-between gap-2">
-            <span className={cn('truncate text-sm', firstOfGroup ? 'font-semibold' : 'text-muted')}>
-              {customer?.name ?? 'Unknown'}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Tooltip
+                content={
+                  <span>
+                    Plan: {formatDay(upgradeStart(upgrade))} to {formatDay(upgradeEnd(upgrade))}
+                    <br />
+                    Internal: {internal?.label ?? 'N/A'}
+                    {upgrade.roles.sdm && (
+                      <>
+                        <br />
+                        SDM: {upgrade.roles.sdm}
+                      </>
+                    )}
+                    {upgrade.roles.technicalOwner && (
+                      <>
+                        <br />
+                        Technical Owner: {upgrade.roles.technicalOwner}
+                      </>
+                    )}
+                  </span>
+                }
+              >
+                <span
+                  className={cn('truncate text-sm', firstOfGroup ? 'font-semibold' : 'text-muted')}
+                >
+                  {customer?.name ?? 'Unknown'}
+                </span>
+              </Tooltip>
+              {internal && (
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: `var(--tone-${internal.tone}-solid)` }}
+                  aria-label={`Internal status: ${internal.label}`}
+                />
+              )}
+              {people && people.length > 0 && (
+                <Tooltip
+                  content={
+                    <div className="flex flex-col gap-0.5">
+                      <b className="text-danger">Same person on two upgrades the same day</b>
+                      {people.slice(0, 5).map((c) => {
+                        const other = c.a.upgradeId === upgrade.id ? c.b : c.a
+                        return (
+                          <span key={c.key}>
+                            {c.person}:{' '}
+                            {customers?.find((x) => x.id === other.customerId)?.name ?? '?'},{' '}
+                            {formatDay(c.days[0], 'EEE d MMM')}
+                            {c.days.length > 1 ? ` (+${c.days.length - 1} day(s))` : ''}
+                          </span>
+                        )
+                      })}
+                    </div>
+                  }
+                >
+                  <UserRound
+                    className="h-3.5 w-3.5 shrink-0 text-danger"
+                    aria-label="People clash"
+                  />
+                </Tooltip>
+              )}
             </span>
             {!compact && (
               <Tooltip content={`${pct}% of the steps done`}>

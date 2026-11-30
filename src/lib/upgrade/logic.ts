@@ -3,12 +3,13 @@
  */
 import { addDaysIso, diffDaysIso, weekdayOf } from '@/lib/dates'
 import { newId } from '@/lib/id'
-import { newGoNoGo } from '@/lib/model/defaults'
+import { emptyRoles, newGoNoGo } from '@/lib/model/defaults'
 import {
   DEFAULT_TEMPLATE_ID,
   type Customer,
   type EnvKey,
   type ExtraWindow,
+  type LogEntry,
   type NamedTemplate,
   type Settings,
   type Task,
@@ -193,6 +194,53 @@ export function shiftTask(t: Task, days: number, now: Date = new Date()): Task {
     end: t.end ? addDaysIso(t.end, days) : null,
     updatedAt: now.toISOString(),
   }
+}
+
+/**
+ * Move one step and every later step (same start date or later) by N days, plus the
+ * windows that start on or after that step's date. Earlier steps stay where they are.
+ * Moved steps keep their new dates when dates are recalculated.
+ */
+export function shiftFromTask(
+  u: Pick<Upgrade, 'windows' | 'tasks' | 'extraWindows'>,
+  taskId: string,
+  days: number,
+  now: Date = new Date(),
+): {
+  windows: Upgrade['windows']
+  extraWindows: ExtraWindow[]
+  tasks: Task[]
+  moved: number
+  movedWindows: string[]
+} {
+  const from = u.tasks.find((t) => t.id === taskId)?.start
+  if (!from || days === 0)
+    return {
+      windows: u.windows,
+      extraWindows: u.extraWindows,
+      tasks: u.tasks,
+      moved: 0,
+      movedWindows: [],
+    }
+  let moved = 0
+  const tasks = u.tasks.map((t) => {
+    if (!t.start || t.start < from) return t
+    moved++
+    return { ...shiftTask(t, days, now), datesManuallySet: true }
+  })
+  const movedWindows: string[] = []
+  const win = <W extends UpgradeWindow>(key: string, w: W): W => {
+    if (w.start.slice(0, 10) < from) return w
+    movedWindows.push(key)
+    return { ...w, ...shiftWindow(w, days, now) }
+  }
+  const windows = {
+    dev: win('dev', u.windows.dev),
+    uat: u.windows.uat ? win('uat', u.windows.uat) : null,
+    prod: win('prod', u.windows.prod),
+  }
+  const extraWindows = u.extraWindows.map((x) => win(`x:${x.id}`, x))
+  return { windows, extraWindows, tasks, moved, movedWindows }
 }
 
 export function shiftUpgrade(
@@ -397,7 +445,8 @@ export interface NewUpgradeInput {
 export function buildUpgrade(
   input: NewUpgradeInput,
   template: Template,
-  settings: Pick<Settings, 'taskStatuses' | 'scheduleStatuses'>,
+  settings: Pick<Settings, 'taskStatuses' | 'scheduleStatuses'> &
+    Partial<Pick<Settings, 'internalStatuses'>>,
   now: Date = new Date(),
 ): Upgrade {
   const stamp = now.toISOString()
@@ -408,6 +457,8 @@ export function buildUpgrade(
     fromFamily: input.fromFamily.trim(),
     cycle: input.cycle.trim(),
     scheduleStatus: firstStatusOf(settings.scheduleStatuses, 'planned')?.id ?? 'ss-requested',
+    internalStatus: settings.internalStatuses?.[0]?.id ?? 'is-upcoming',
+    roles: emptyRoles(),
     templateId: input.templateId || DEFAULT_TEMPLATE_ID,
     notes: '',
     goNoGo: newGoNoGo(),
@@ -425,7 +476,7 @@ export function buildUpgrade(
       now,
     }),
     canvas: {},
-    log: [{ at: stamp, text: 'Upgrade created from the template', kind: 'auto' }],
+    log: [{ at: stamp, text: 'Upgrade created from the template', kind: 'milestone' }],
     createdAt: stamp,
     updatedAt: stamp,
   }
@@ -574,6 +625,16 @@ export function upgradeStart(u: Pick<Upgrade, 'tasks' | 'windows'>): string {
   return first
 }
 
+/** End of an upgrade: its last dated step, otherwise the PROD window. */
+export function upgradeEnd(u: Pick<Upgrade, 'tasks' | 'windows'>): string {
+  let last = u.windows.prod.start.slice(0, 10)
+  for (const t of u.tasks) {
+    const d = t.end ?? t.start
+    if (d && d > last) last = d
+  }
+  return last
+}
+
 /** Upgrades ordered by start date, earliest first. */
 export function byStartDate<T extends Pick<Upgrade, 'tasks' | 'windows'>>(a: T, b: T): number {
   return upgradeStart(a).localeCompare(upgradeStart(b))
@@ -608,6 +669,21 @@ export function assignSuggestions(
     ...(customer?.contacts ?? []).map((c) => c.name),
   ]
   return [...new Set(out.map((x) => x.trim()).filter(Boolean))]
+}
+
+/** Steps whose changes are key events in the activity log (freeze, clone...). */
+export const MILESTONE_STEP = /freeze|clone|go\s*(or|\/)\s*no[\s-]*go/i
+
+/**
+ * Key events of the activity log: window status, moves, Go / No-Go, statuses,
+ * freeze and clone steps. Entries written before this existed are recognised by text.
+ */
+export function isMilestoneEntry(e: Pick<LogEntry, 'kind' | 'text'>): boolean {
+  if (e.kind === 'milestone') return true
+  if (e.kind === 'note') return false
+  return /window: |window moved|Go \/ No-Go|Schedule status|Internal status|freeze|clone|Upgrade created/i.test(
+    e.text,
+  )
 }
 
 /** Date of the "Go / No-Go call" step, if the plan has one. */

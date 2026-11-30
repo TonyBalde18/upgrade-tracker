@@ -82,6 +82,9 @@ interface DemoUpgrade {
   prod: number
   time: string
   status: string
+  internal: string
+  /** fictional people: SDM, Technical Owner, Supporting TC, Architect */
+  roles: [string, string, string, string]
   blockedStep?: string
 }
 
@@ -93,6 +96,8 @@ const UPGRADES: DemoUpgrade[] = [
     prod: 4,
     time: '00:15',
     status: 'ss-in-progress',
+    internal: 'is-executing',
+    roles: ['Alex Demo', 'Sam Sample', '', ''],
     blockedStep: 'step-15',
   },
   {
@@ -102,6 +107,8 @@ const UPGRADES: DemoUpgrade[] = [
     prod: 20,
     time: '00:15',
     status: 'ss-confirmed',
+    internal: 'is-team-complete',
+    roles: ['Alex Demo', 'Kim Example', '', ''],
   },
   {
     customer: 'initech',
@@ -110,6 +117,8 @@ const UPGRADES: DemoUpgrade[] = [
     prod: 33,
     time: '22:00',
     status: 'ss-requested',
+    internal: 'is-assigning',
+    roles: ['Sam Sample', '', '', 'Alex Demo'],
   },
   {
     customer: 'northwind',
@@ -118,6 +127,8 @@ const UPGRADES: DemoUpgrade[] = [
     prod: -21,
     time: '00:15',
     status: 'ss-done',
+    internal: 'is-closed',
+    roles: ['Sam Sample', 'Kim Example', '', ''],
   },
   {
     customer: 'contoso',
@@ -126,11 +137,14 @@ const UPGRADES: DemoUpgrade[] = [
     prod: 20,
     time: '01:00',
     status: 'ss-confirmed',
+    internal: 'is-upcoming',
+    roles: ['Alex Demo', 'Sam Sample', 'Kim Example', ''],
   },
 ]
 
 export function buildDemoDoc(now: Date = new Date()): TrackerDoc {
   const doc = emptyDoc(now)
+  doc.settings.people = [...doc.settings.people, 'Alex Demo', 'Sam Sample', 'Kim Example']
   const today = todayCet(now)
   const stamp = now.toISOString()
   const ids = new Map<string, string>()
@@ -198,6 +212,13 @@ export function buildDemoDoc(now: Date = new Date()): TrackerDoc {
       fromFamily: 'Zurich',
       cycle: '2026-H2',
       scheduleStatus: u.status,
+      internalStatus: u.internal,
+      roles: {
+        sdm: u.roles[0],
+        technicalOwner: u.roles[1],
+        supportingTc: u.roles[2],
+        architect: u.roles[3],
+      },
       templateId: DEFAULT_TEMPLATE_ID,
       notes: '',
       goNoGo:

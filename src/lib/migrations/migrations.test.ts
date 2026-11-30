@@ -296,3 +296,23 @@ describe('version 2 to 3', () => {
     expect(out.upgrades[0]!.windows.dev.chg).toBe('')
   })
 })
+
+describe('people and internal status', () => {
+  it('fills roles, internal status and clash settings in data saved before them', () => {
+    const doc = JSON.parse(JSON.stringify(buildDemoDoc(new Date('2026-11-04T10:00:00Z'))))
+    delete doc.settings.internalStatuses
+    delete doc.settings.clashExempt
+    for (const u of doc.upgrades) {
+      delete u.roles
+      delete u.internalStatus
+    }
+    const out = migrate(doc)
+    expect(out.settings.internalStatuses.map((s) => s.label)).toContain('Team complete')
+    expect(out.settings.clashExempt).toEqual(['P4M'])
+    const done = out.upgrades.find((u) => u.scheduleStatus === 'ss-done')!
+    const open = out.upgrades.find((u) => u.scheduleStatus !== 'ss-done')!
+    expect(done.internalStatus).toBe('is-closed')
+    expect(open.internalStatus).toBe('is-upcoming')
+    expect(open.roles).toEqual({ sdm: '', technicalOwner: '', supportingTc: '', architect: '' })
+  })
+})
